@@ -1,0 +1,74 @@
+# Tag like v1.0.0 -> UniConnect Core is built for Windows, macOS, Linux and OpenWrt and attached to the release.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { goos: windows, goarch: amd64, out: uniconnect-core-windows-amd64.exe }
+          - { goos: linux, goarch: amd64, out: uniconnect-core-linux-amd64 }
+          - { goos: linux, goarch: arm64, out: uniconnect-core-linux-arm64 }
+          - { goos: darwin, goarch: arm64, out: uniconnect-core-macos-arm64 }
+          - { goos: darwin, goarch: amd64, out: uniconnect-core-macos-intel }
+          - { goos: linux, goarch: arm, goarm: '7', out: uniconnect-core-linux-armv7 }
+          - { goos: linux, goarch: mipsle, gomips: softfloat, out: uniconnect-core-openwrt-mipsle }
+          - { goos: linux, goarch: mips, gomips: softfloat, out: uniconnect-core-openwrt-mips }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          GOMIPS: ${{ matrix.gomips }}
+          CGO_ENABLED: '0'
+        run: |
+          VER="${GITHUB_REF_NAME#v}"; [ "$GITHUB_REF_TYPE" = tag ] || VER=dev
+          LDF="$(sed "s/main.version=[^ ]*/main.version=$VER/" BUILD_LDFLAGS)"
+          mkdir -p out
+          go build -trimpath -tags "$(cat BUILD_TAGS)" -ldflags "$LDF" -o "out/${{ matrix.out }}" .
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.out }}
+          path: out/${{ matrix.out }}
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: UniConnect Core ${{ github.ref_name }}
+          make_latest: true
+          files: out/*
+          body: |
+            **UniConnect Core** — sing-box + Xray + mihomo in one binary. / Одно ядро: sing-box + Xray + mihomo.
+
+            | System | File |
+            |---|---|
+            | Windows x64 | `uniconnect-core-windows-amd64.exe` |
+            | Linux x64 / ARM64 | `uniconnect-core-linux-amd64`, `uniconnect-core-linux-arm64` |
+            | Linux ARMv7 (Raspberry Pi, routers) | `uniconnect-core-linux-armv7` |
+            | macOS Apple Silicon / Intel | `uniconnect-core-macos-arm64`, `uniconnect-core-macos-intel` |
+            | OpenWrt MIPS (mipsle / mips, softfloat) | `uniconnect-core-openwrt-mipsle`, `uniconnect-core-openwrt-mips` |
+
+            Usage: `uniconnect-core run -c config.json` — see README. On Linux, macOS and OpenWrt run `chmod +x` first.
+          generate_release_notes: true
