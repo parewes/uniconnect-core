@@ -1,0 +1,5 @@
+dist/
+uniconnect-core
+uniconnect-core.exe
+*.log
+.DS_Store
