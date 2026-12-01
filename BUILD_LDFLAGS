@@ -1,1 +1,1 @@
--s -w -checklinkname=0 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -X github.com/sagernet/sing-box/constant.Version=1.14.6 -X github.com/metacubex/mihomo/constant.Version=1.19.34 -X main.version=1.0.0
+-s -w -checklinkname=0 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -X github.com/sagernet/sing-box/constant.Version=1.14.6 -X github.com/metacubex/mihomo/constant.Version=1.19.34 -X github.com/parewes/uniconnect-core/unicore.CoreVersion=1.0.0

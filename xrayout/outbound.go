@@ -16,7 +16,9 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
+	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -30,8 +32,6 @@ import (
 	"github.com/xtls/xray-core/infra/conf/serial"
 	"github.com/xtls/xray-core/transport/internet"
 	xudp "github.com/xtls/xray-core/transport/internet/udp"
-
-	_ "github.com/xtls/xray-core/main/distro/all" // все протоколы и транспорты Xray
 )
 
 const Type = "xray"
@@ -59,6 +59,9 @@ type Outbound struct {
 	outbound.Adapter
 	logger   log.ContextLogger
 	config   []byte
+	cfgObj   map[string]any // same config as a tree, for pinning certificates before the first start
+	pins     []pinTask      // TLS outbounds that had "allowInsecure": true
+	dialer   N.Dialer
 	network  adapter.NetworkManager
 	access   sync.Mutex
 	instance *core.Instance
@@ -68,9 +71,19 @@ type Outbound struct {
 }
 
 func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options Options) (adapter.Outbound, error) {
-	cfg, err := buildConfig(options)
+	cfgObj, pins, err := buildConfig(options)
 	if err != nil {
 		return nil, err
+	}
+	cfg, err := stdjson.Marshal(cfgObj)
+	if err != nil {
+		return nil, err
+	}
+	var pinDialer N.Dialer
+	if len(pins) > 0 {
+		if pinDialer, err = dialer.New(ctx, option.DialerOptions{}, true); err != nil {
+			return nil, err
+		}
 	}
 	// конфиг проверяем сразу, чтобы «check» и запуск падали с понятной ошибкой, а не при первом соединении
 	if _, err := serial.LoadJSONConfig(bytes.NewReader(cfg)); err != nil {
@@ -80,24 +93,31 @@ func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, t
 		Adapter: outbound.NewAdapter(Type, tag, []string{N.NetworkTCP, N.NetworkUDP}, nil),
 		logger:  logger,
 		config:  cfg,
+		cfgObj:  cfgObj,
+		pins:    pins,
+		dialer:  pinDialer,
 		network: service.FromContext[adapter.NetworkManager](ctx),
 	}, nil
 }
 
 // Конфиг Xray без входящих: соединения приходят через core.Dial, всё отправляется в сервер или балансировщик.
-func buildConfig(o Options) ([]byte, error) {
+func buildConfig(o Options) (map[string]any, []pinTask, error) {
 	if len(o.Outbounds) == 0 {
-		return nil, os.ErrInvalid
+		return nil, nil, os.ErrInvalid
 	}
+	var pins []pinTask
 	type obj = map[string]any
 	var outs []any
 	firstTag := ""
 	for i, raw := range o.Outbounds {
 		var m obj
 		if err := stdjson.Unmarshal(raw, &m); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		flatten(m)
+		if p, ok := dropAllowInsecure(m); ok {
+			pins = append(pins, p)
+		}
 		if t, _ := m["tag"].(string); t == "" {
 			m["tag"] = "node" + string(rune('0'+i%10))
 		}
@@ -115,7 +135,7 @@ func buildConfig(o Options) ([]byte, error) {
 	if len(o.Balancer) > 0 {
 		var b obj
 		if err := stdjson.Unmarshal(o.Balancer, &b); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if _, ok := b["tag"]; !ok {
 			b["tag"] = "auto"
@@ -136,7 +156,7 @@ func buildConfig(o Options) ([]byte, error) {
 	if len(o.BurstObservatory) > 0 {
 		cfg["burstObservatory"] = stdjson.RawMessage(o.BurstObservatory)
 	}
-	return stdjson.Marshal(cfg)
+	return cfg, pins, nil
 }
 
 // Новые версии Xray принимают только «плоский» формат: settings.address/port/id. Многие панели и подписки
@@ -253,7 +273,11 @@ func (h *Outbound) current() (*core.Instance, routing.Dispatcher, error) {
 	if h.instance != nil && h.dispatch != nil {
 		return h.instance, h.dispatch, nil
 	}
-	cfg, err := serial.LoadJSONConfig(bytes.NewReader(h.config))
+	raw := h.config
+	if len(h.pins) > 0 {
+		raw = h.pinnedConfig()
+	}
+	cfg, err := serial.LoadJSONConfig(bytes.NewReader(raw))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -442,3 +466,6 @@ func (b *boundPacket) Read(p []byte) (int, error) {
 }
 func (b *boundPacket) Write(p []byte) (int, error) { return b.WriteTo(p, b.dest) }
 func (b *boundPacket) RemoteAddr() net.Addr        { return b.dest }
+
+// Version of the embedded Xray-core.
+func Version() string { return "Xray " + core.Version() }

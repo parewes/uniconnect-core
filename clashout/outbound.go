@@ -203,3 +203,6 @@ func (b *boundPacket) Write(p []byte) (int, error) {
 	return (&packetConn{b.PacketConn}).WriteTo(p, b.dest)
 }
 func (b *boundPacket) RemoteAddr() net.Addr { return b.dest }
+
+// Version of the embedded mihomo.
+func Version() string { return C.Version }

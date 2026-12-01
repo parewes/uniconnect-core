@@ -7,12 +7,30 @@ on:
 permissions:
   contents: write
 jobs:
+  # every protocol against a real server before anything is built (see unicore/e2e_test.go)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Protocol tests
+        run: go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m ./...
+      - name: NaiveProxy test (libcronet loaded at run time, as on Windows)
+        run: |
+          go mod download github.com/sagernet/cronet-go/lib/linux_amd64
+          export LD_LIBRARY_PATH="$(go list -m -f '{{.Dir}}' github.com/sagernet/cronet-go/lib/linux_amd64)"
+          go test -tags "$(cat BUILD_TAGS),with_naive_outbound,with_purego" -ldflags=-checklinkname=0 -count=1 -run 'E2EProtocols/singbox/naive$' -v ./unicore
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     strategy:
       matrix:
         include:
-          - { goos: windows, goarch: amd64, out: uniconnect-core-windows-amd64.exe }
+          # Windows: NaiveProxy too (libcronet.dll is embedded and unpacked on first use)
+          - { goos: windows, goarch: amd64, out: uniconnect-core-windows-amd64.exe, tags: ',with_naive_outbound,with_purego' }
           - { goos: linux, goarch: amd64, out: uniconnect-core-linux-amd64 }
           - { goos: linux, goarch: arm64, out: uniconnect-core-linux-arm64 }
           - { goos: darwin, goarch: arm64, out: uniconnect-core-macos-arm64 }
@@ -25,6 +43,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Embed libcronet
+        if: contains(matrix.tags, 'with_naive_outbound')
+        run: go run ./internal/gencronet -goos ${{ matrix.goos }} -goarch ${{ matrix.goarch }} -out unicore/libcronet_${{ matrix.goos }}_${{ matrix.goarch }}.dll.gz
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
@@ -34,9 +55,9 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           VER="${GITHUB_REF_NAME#v}"; [ "$GITHUB_REF_TYPE" = tag ] || VER=dev
-          LDF="$(sed "s/main.version=[^ ]*/main.version=$VER/" BUILD_LDFLAGS)"
+          LDF="$(sed "s/CoreVersion=[^ ]*/CoreVersion=$VER/" BUILD_LDFLAGS)"
           mkdir -p out
-          go build -trimpath -tags "$(cat BUILD_TAGS)" -ldflags "$LDF" -o "out/${{ matrix.out }}" .
+          go build -trimpath -tags "$(cat BUILD_TAGS)${{ matrix.tags }}" -ldflags "$LDF" -o "out/${{ matrix.out }}" .
           ls -la out
       - uses: actions/upload-artifact@v4
         with:
@@ -61,6 +82,7 @@ jobs:
           files: out/*
           body: |
             **UniConnect Core** — sing-box + Xray + mihomo in one binary. / Одно ядро: sing-box + Xray + mihomo.
+            Every protocol is tested against a real server before the release (`unicore/e2e_test.go`).
 
             | System | File |
             |---|---|
