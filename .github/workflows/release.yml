@@ -1,4 +1,4 @@
-# Tag like v1.0.0 -> UniConnect Core is built for Windows, macOS, Linux and OpenWrt and attached to the release.
+# Tag like v2.0.0 -> UniConnect Core is built for Windows, macOS, Linux and OpenWrt and attached to the release.
 name: release
 on:
   push:
@@ -81,12 +81,18 @@ jobs:
           make_latest: true
           files: out/*
           body: |
-            **UniConnect Core** — sing-box + Xray + mihomo in one binary. / Одно ядро: sing-box + Xray + mihomo.
-            Every protocol is tested against a real server before the release (`unicore/e2e_test.go`).
+            **UniConnect Core** — one engine for proxy clients: a Go library that runs the protocols of sing-box, Xray and mihomo in one process and one TUN.
+            Один движок для клиентов: Go-библиотека, в которой протоколы sing-box, Xray и mihomo работают в одном процессе и одном TUN.
+
+            Every protocol was tested against a real server before this release (`unicore/e2e_test.go`). What's new: [CHANGELOG](https://github.com/parewes/uniconnect-core/blob/main/CHANGELOG.md).
+
+            **Library:** `go get github.com/parewes/uniconnect-core/v2@${{ github.ref_name }}`
+
+            **Ready binaries:**
 
             | System | File |
             |---|---|
-            | Windows x64 | `uniconnect-core-windows-amd64.exe` |
+            | Windows x64 (with NaiveProxy) | `uniconnect-core-windows-amd64.exe` |
             | Linux x64 / ARM64 | `uniconnect-core-linux-amd64`, `uniconnect-core-linux-arm64` |
             | Linux ARMv7 (Raspberry Pi, routers) | `uniconnect-core-linux-armv7` |
             | macOS Apple Silicon / Intel | `uniconnect-core-macos-arm64`, `uniconnect-core-macos-intel` |

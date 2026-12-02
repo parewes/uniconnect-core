@@ -1,4 +1,4 @@
-module github.com/parewes/uniconnect-core
+module github.com/parewes/uniconnect-core/v2
 
 go 1.27
 

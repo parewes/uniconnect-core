@@ -24,7 +24,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 
-	"github.com/parewes/uniconnect-core/unicore"
+	"github.com/parewes/uniconnect-core/v2/unicore"
 )
 
 func usage() {

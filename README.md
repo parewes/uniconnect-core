@@ -1,178 +1,204 @@
+<div align="center">
+
 # UniConnect Core
 
-One core for UniConnect: **sing-box + Xray-core + mihomo (Clash.Meta)** in a single process, plus OpenVPN, OpenConnect,
-NaiveProxy and a DNS tunnel. Standalone project: works on its own (servers, routers, scripts, your own clients), can be
-embedded as a Go library, and is the core of the [UniConnect](https://github.com/parewes/UniConnect) app.
+**One engine for proxy clients.**
+A Go library that runs the protocols of sing-box, Xray and mihomo side by side —
+one process, one TUN, one config.
 
-**Download:** [latest release](https://github.com/parewes/uniconnect-core/releases/latest).
+[![Release](https://img.shields.io/github/v/release/parewes/uniconnect-core?label=release)](https://github.com/parewes/uniconnect-core/releases/latest)
+[![Tests](https://github.com/parewes/uniconnect-core/actions/workflows/test.yml/badge.svg)](https://github.com/parewes/uniconnect-core/actions/workflows/test.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/parewes/uniconnect-core/v2/unicore.svg)](https://pkg.go.dev/github.com/parewes/uniconnect-core/v2/unicore)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Telegram](https://img.shields.io/badge/Telegram-uniconnect__app-26A5E4?logo=telegram&logoColor=white)](https://t.me/uniconnect_app)
 
-[Русский ниже](#русский)
+[Library](#use-it-as-a-library) · [Protocols](#protocols) · [Config](#config) · [Command line](#command-line) · [Русский](#русский)
 
-## What's inside
+</div>
 
-The config is a normal **sing-box config** with three extra outbound types:
+---
 
-* **`"type": "xray"`** — Xray-core inside: XHTTP, REALITY, Vision, mKCP, XDRIVE, MASQUE, VLESS Encryption and balancers
-  from JSON subscriptions (fields `outbounds`, `balancer`, `observatory` / `burstObservatory`, `log_level`;
-  the old `vnext` / `servers` format is converted automatically; `"allowInsecure": true`, which new Xray refuses,
-  is turned into a pinned certificate fetched once before the start).
-* **`"type": "clash"`** — a mihomo proxy taken as is from a Clash subscription (`"proxy": { name, type, server, … }`):
-  AmneziaWG, SSR, Snell, Mieru, Sudoku, TrustTunnel, ShadowQUIC, MASQUE, Tailscale, ZeroTier, EasyTier and others.
-* **`"type": "dnstt"`** — a tunnel through DNS queries (DoH, DoT or plain UDP DNS) for networks where only DNS passes.
+Proxy clients usually pick one engine and live with its gaps: XHTTP lives in Xray, AmneziaWG in mihomo,
+TUN and routing in sing-box. Running two engines means two processes, a chain between them and twice the memory.
 
-`uniconnect-core protocols` prints every protocol of the build as JSON. In short:
+UniConnect Core links all three into one engine with one API. A subscription with VLESS XHTTP, AmneziaWG and
+Hysteria 2 servers runs in the same process, behind the same rules and the same TUN. It is the engine of the
+[UniConnect](https://github.com/parewes/UniConnect) app, and you can embed it in your own client, run it on a
+server or a router, or script it from the command line.
 
-| Engine | Protocols |
+| | |
 |---|---|
-| sing-box | VLESS (REALITY, Vision), VMess, Trojan, Shadowsocks (AEAD, 2022), ShadowTLS, AnyTLS, Snell v4/v6, Hysteria v1/v2, TUIC v5, WireGuard, **OpenVPN**, **OpenConnect (AnyConnect)**, **NaiveProxy** (Windows), SSH, Tor, SOCKS, HTTP |
-| Xray | VLESS (XHTTP, REALITY, Vision, ML-KEM encryption), VMess, Trojan, Shadowsocks, WireGuard, Hysteria 2, MASQUE; transports TCP, mKCP, WS, gRPC, HTTPUpgrade, XHTTP, XDRIVE |
-| mihomo | SS (+obfs, v2ray-plugin, shadow-tls, restls, kcptun…), SSR, VMess, VLESS, Trojan, Snell v1–v6, Hysteria v1/v2, TUIC v4/v5, WireGuard/AmneziaWG 2.0, SSH, Mieru, AnyTLS, Sudoku, MASQUE, TrustTunnel, ShadowQUIC, OpenVPN, Tailscale, ZeroTier, EasyTier, gost relay |
-| UniConnect | dnstt (DNS tunnel) |
+| **One engine** | 40+ protocols and transports from three projects behind one `New → Start → Close` API |
+| **Light** | ~8 MiB of private memory idle, back to ~13 MiB right after heavy traffic |
+| **Tested** | every protocol of every engine checked against a real server, TCP and UDP, before each release |
+| **Everywhere** | Windows, Linux, macOS, OpenWrt on MIPS and ARM routers |
 
-Not included on purpose: IKEv2/IPsec, L2TP, PPTP, SSTP and SoftEther need their own system network adapter
-(the core keeps everything in one TUN), PPTP is also broken cryptographically.
+## Use it as a library
 
-Every protocol is tested against a real server on each release: `unicore/e2e_test.go` starts sing-box and Xray servers
-and dnstt-server, then downloads data over TCP and bounces UDP through each client (43 cases).
+```bash
+go get github.com/parewes/uniconnect-core/v2@latest
+```
 
-Xray and mihomo sockets are bound to the real network adapter (like `auto_detect_interface` in sing-box), so there are no loops in TUN mode.
-For IP-level protocols (WireGuard/AmneziaWG, OpenVPN, MASQUE) domains are resolved by the sing-box DNS.
+```go
+import "github.com/parewes/uniconnect-core/v2/unicore"
 
-## Memory
+inst, err := unicore.New(unicore.Options{
+    Config:    configJSON, // see Config below
+    Directory: dataDir,    // cache file, rule sets
+})
+if err != nil {
+    return err // the config is wrong: nothing was started
+}
+if err := inst.Start(); err != nil {
+    return err // port busy, no rights for TUN…
+}
+defer inst.Close()
+```
 
-The core tunes the Go runtime for a program that runs all day: GC target 50 %, a soft memory limit
-(a quarter of the RAM, 32–256 MiB) and an idle reclaimer that gives memory back to the system once traffic stops
-(Go itself would keep the peak for minutes). `GOGC` / `GOMEMLIMIT` and `experimental.debug` in the config win over these defaults.
+| API | |
+|---|---|
+| `New(Options) (*Instance, error)` | parse the config and create everything; nothing listens yet |
+| `(*Instance).Start() / Close()` | start listeners and TUN / stop and give the memory back |
+| `Check(config []byte) error` | validate a config without starting it |
+| `Protocols() []Protocol` | every protocol in this build, with its engine and config type |
+| `MemoryOptions` | soft memory limit, GC target, idle reclaimer (defaults are sensible) |
+| `ReleaseMemory()` | return all free memory to the system now |
+| `Context(ctx)` | a context with every type registered, for tools built on the sing-box API |
+| `Version()` | versions of the core and its engines |
 
-Private memory (Linux x64, local test, downloads through every engine, then 8 parallel at ~1.2 GB/s; average of two runs):
+Build with the tags from [`BUILD_TAGS`](BUILD_TAGS) and `-ldflags=-checklinkname=0`:
 
-| | v1.0.0 | now |
+```bash
+go build -tags "$(cat BUILD_TAGS)" -ldflags "-checklinkname=0" ./...
+```
+
+## Protocols
+
+`uniconnect-core protocols` prints the full list of a build as JSON. Pick the engine that has what a server needs —
+they can be mixed freely in one config.
+
+| Config type | Engine | Protocols and transports |
 |---|---|---|
-| idle, 4 servers | 8.1 MiB | 8.3 MiB |
-| idle, 300 servers | 11.3 MiB | 11.2 MiB |
-| peak under load | 36.4 MiB | 28.0 MiB |
-| 30 s after the load | 36.2 MiB | 12.7 MiB |
+| sing-box types | sing-box | VLESS (REALITY, Vision), VMess, Trojan, Shadowsocks (AEAD, 2022), ShadowTLS, AnyTLS, Snell v4/v6, Hysteria v1/v2, TUIC v5, WireGuard, **OpenVPN**, **OpenConnect / AnyConnect**, **NaiveProxy** (Windows build), SSH, Tor, SOCKS, HTTP |
+| `"xray"` | Xray-core | VLESS (XHTTP, REALITY, Vision, ML-KEM encryption), VMess, Trojan, Shadowsocks, WireGuard, Hysteria 2, MASQUE · TCP, mKCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, XDRIVE · balancers from 3x-ui / Remnawave / Marzban JSON |
+| `"clash"` | mihomo | Shadowsocks (+obfs, v2ray-plugin, shadow-tls, restls, kcptun), SSR, VMess, VLESS, Trojan, Snell v1–v6, Hysteria v1/v2, TUIC v4/v5, WireGuard / **AmneziaWG 2.0**, SSH, Mieru, AnyTLS, Sudoku, MASQUE, TrustTunnel, ShadowQUIC, OpenVPN, Tailscale, ZeroTier, EasyTier, gost relay |
+| `"dnstt"` | UniConnect | DNS tunnel over DoH, DoT or plain DNS — for networks where only DNS gets through |
 
-Speed is the same within the noise of the test.
+Left out on purpose: IKEv2/IPsec, L2TP, PPTP, SSTP and SoftEther need a system network adapter of their own
+(the core keeps everything in one TUN); PPTP is also broken cryptographically.
 
-## Usage
+## Config
 
-```
-uniconnect-core run -c config.json [-D working_dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N] [--no-reclaim]
-uniconnect-core check -c config.json [-D working_dir]
-uniconnect-core protocols
-uniconnect-core version
-```
+A config is a [sing-box config](https://sing-box.sagernet.org/configuration/) — inbounds, TUN, DNS, rules,
+groups — with three more outbound types.
+
+**`xray`** — Xray outbounds as they come from a JSON subscription (`outbounds`, `balancer`, `observatory`,
+`log_level`). The old `vnext`/`servers` layout is converted automatically; `"allowInsecure": true`, which new Xray
+refuses, becomes a certificate pinned once before the start.
 
 ```json
-{
-  "inbounds": [{ "type": "mixed", "listen": "127.0.0.1", "listen_port": 10808 }],
-  "outbounds": [
-    { "type": "xray", "tag": "proxy", "outbounds": [{ "protocol": "vless", "settings": { "address": "example.com", "port": 443, "id": "UUID", "encryption": "none" },
-      "streamSettings": { "network": "xhttp", "security": "reality", "realitySettings": { "serverName": "www.google.com", "publicKey": "KEY", "shortId": "ab", "fingerprint": "chrome" }, "xhttpSettings": { "path": "/" } } }] },
-    { "type": "clash", "tag": "awg", "proxy": { "name": "awg", "type": "wireguard", "server": "1.2.3.4", "port": 51820, "ip": "10.8.0.2",
-      "private-key": "…", "public-key": "…", "udp": true, "amnezia-wg-option": { "jc": 4, "jmin": 40, "jmax": 70, "s1": 0, "s2": 0, "h1": 1, "h2": 2, "h3": 3, "h4": 4 } } },
-    { "type": "direct", "tag": "direct" }
-  ],
-  "route": { "final": "proxy" }
-}
+{ "type": "xray", "tag": "nl-xhttp", "outbounds": [{ "protocol": "vless",
+  "settings": { "address": "nl.example.com", "port": 443, "id": "UUID", "encryption": "none" },
+  "streamSettings": { "network": "xhttp", "security": "reality", "xhttpSettings": { "path": "/" },
+    "realitySettings": { "serverName": "www.google.com", "publicKey": "KEY", "shortId": "ab", "fingerprint": "chrome" } } }] }
 ```
 
-**DNS tunnel.** The dnstt server forwards every stream to one upstream (a SOCKS5, Shadowsocks or SSH server next to it),
-so `dnstt` is a transport: use it as `detour` of the outbound that talks to that upstream.
+**`clash`** — one proxy from a Clash / mihomo subscription, as is.
+
+```json
+{ "type": "clash", "tag": "fi-awg", "proxy": { "name": "fi-awg", "type": "wireguard", "server": "1.2.3.4", "port": 51820,
+  "ip": "10.8.0.2", "private-key": "…", "public-key": "…", "udp": true,
+  "amnezia-wg-option": { "jc": 4, "jmin": 40, "jmax": 70, "s1": 0, "s2": 0, "h1": 1, "h2": 2, "h3": 3, "h4": 4 } } }
+```
+
+**`dnstt`** — a transport: the dnstt server forwards every stream to one upstream (SOCKS5, Shadowsocks or SSH next
+to it), so put it as `detour` of the outbound that talks to that upstream. Expect tens of KB/s.
 
 ```json
 { "type": "dnstt", "tag": "dns-tunnel", "domain": "t.example.com", "public_key": "<64 hex>", "resolver": "https://dns.google/dns-query" },
 { "type": "socks", "tag": "via-dns", "server": "127.0.0.1", "server_port": 1080, "detour": "dns-tunnel" }
 ```
 
-`resolver`: `https://…/dns-query` (DoH), `tls://host:853` (DoT) or `udp://host:53`. Expect tens of KB/s over public resolvers.
+Xray and mihomo sockets are bound to the real network adapter, so nothing loops back into the TUN; for IP-level
+protocols (WireGuard, AmneziaWG, OpenVPN, MASQUE) server names are resolved by the sing-box DNS.
 
-**NaiveProxy** (Windows): `libcronet.dll` (Chromium network stack) is embedded compressed and unpacked to the user cache
-folder only when a config has a `naive` outbound; a `libcronet.dll` next to the exe wins.
+## Memory
 
-`--stop-on-stdin-close` stops the core cleanly when its stdin is closed (on Windows the TUN adapter is removed in time).
+Defaults made for a program that runs all day: GC target 50 %, a soft limit of a quarter of the RAM (32–256 MiB),
+and a reclaimer that gives memory back as soon as traffic stops — Go alone would hold the peak for minutes.
+`MemoryOptions`, `GOGC` / `GOMEMLIMIT` and `experimental.debug` in the config override them.
 
-## As a Go library
+| Private memory (Linux x64) | v1 | v2 |
+|---|---|---|
+| idle, 4 servers | 8.1 MiB | 8.3 MiB |
+| idle, 300 servers | 11.3 MiB | 11.2 MiB |
+| peak, 8 downloads at ~1.2 GB/s | 36.4 MiB | 28.0 MiB |
+| 30 s after the load | 36.2 MiB | 12.7 MiB |
 
-```go
-import "github.com/parewes/uniconnect-core/unicore"
+## Command line
 
-inst, err := unicore.New(unicore.Options{Config: configJSON, Directory: dataDir})
-if err != nil { /* bad config */ }
-if err := inst.Start(); err != nil { /* port busy, no TUN rights… */ }
-defer inst.Close()
+Ready binaries for every platform are in [Releases](https://github.com/parewes/uniconnect-core/releases/latest).
+
+```
+uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N] [--no-reclaim]
+uniconnect-core check -c config.json
+uniconnect-core protocols
+uniconnect-core version
 ```
 
-A GUI written in Go can run the core in its own process instead of a second one. `unicore.Check`, `unicore.Protocols`,
-`unicore.Version` and `unicore.ReleaseMemory` are there too.
-
-## Files in a release
+`--stop-on-stdin-close` stops the core cleanly when its stdin closes — the way to stop a child process on Windows
+so the TUN adapter is removed in time.
 
 | System | File |
 |---|---|
-| Windows x64 | `uniconnect-core-windows-amd64.exe` |
-| Linux x64 / ARM64 | `uniconnect-core-linux-amd64`, `uniconnect-core-linux-arm64` |
-| Linux ARMv7 (Raspberry Pi, many routers) | `uniconnect-core-linux-armv7` |
-| macOS Apple Silicon / Intel | `uniconnect-core-macos-arm64`, `uniconnect-core-macos-intel` |
-| OpenWrt MIPS (softfloat) | `uniconnect-core-openwrt-mipsle`, `uniconnect-core-openwrt-mips` |
+| Windows x64 (with NaiveProxy) | `uniconnect-core-windows-amd64.exe` |
+| Linux x64 / ARM64 / ARMv7 | `uniconnect-core-linux-amd64`, `-linux-arm64`, `-linux-armv7` |
+| macOS Apple Silicon / Intel | `uniconnect-core-macos-arm64`, `-macos-intel` |
+| OpenWrt MIPS, softfloat | `uniconnect-core-openwrt-mipsle`, `-openwrt-mips` |
 
-On Linux, macOS and OpenWrt run `chmod +x` first. The binary is large (~100–115 MB, three cores inside): routers need free space
-on USB storage or extroot. On OpenWrt choose `mipsle` for most MediaTek/Atheros/Qualcomm MIPS routers, `mips` for big-endian ones
-(check with `opkg print-architecture`), `armv7`/`arm64` for ARM routers.
+On Linux, macOS and OpenWrt run `chmod +x` first. A binary is ~100–115 MB: on a router use USB storage or extroot;
+`opkg print-architecture` tells `mipsle` from `mips`.
 
 ## Build and test
-
-Go 1.27+:
 
 ```bash
 git clone https://github.com/parewes/uniconnect-core && cd uniconnect-core
 go build -trimpath -tags "$(cat BUILD_TAGS)" -ldflags "$(cat BUILD_LDFLAGS)" -o uniconnect-core .
-go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 ./...      # every protocol end to end
+go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 ./...
 ```
 
-Windows with NaiveProxy:
+The tests in [`unicore/e2e_test.go`](unicore/e2e_test.go) start sing-box and Xray servers and dnstt-server inside the
+test, then download data over TCP and bounce UDP through every client — 43 cases. GitHub Actions runs them before
+building a release.
+
+Windows with NaiveProxy (the Chromium network library is embedded and unpacked on first use):
 
 ```bash
 go run ./internal/gencronet -goos windows -goarch amd64 -out unicore/libcronet_windows_amd64.dll.gz
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags "$(cat BUILD_TAGS),with_naive_outbound,with_purego" -ldflags "$(cat BUILD_LDFLAGS)" -o uniconnect-core.exe .
 ```
 
-Targets: `GOOS=windows GOARCH=amd64`, `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64`,
-`linux/arm` with `GOARM=7`, `linux/mipsle` and `linux/mips` with `GOMIPS=softfloat`. Always `CGO_ENABLED=0`.
-GitHub Actions runs the protocol tests and builds all of them for every tag like `v1.0.0`.
+## Credits and license
 
-## License
-
-UniConnect Core links [sing-box](https://github.com/SagerNet/sing-box), [Xray-core](https://github.com/XTLS/Xray-core) and
-[mihomo](https://github.com/MetaCubeX/mihomo); they are licensed under GPL-3.0, so the core binary is distributed under GPL-3.0 as well.
-The DNS tunnel transport is adapted from [dnstt](https://www.bamsoftware.com/software/dnstt/) (public domain).
+UniConnect Core is an independent project built on [sing-box](https://github.com/SagerNet/sing-box),
+[Xray-core](https://github.com/XTLS/Xray-core) and [mihomo](https://github.com/MetaCubeX/mihomo) — thanks to their
+authors; it is not affiliated with them. The DNS tunnel is adapted from [dnstt](https://www.bamsoftware.com/software/dnstt/)
+(public domain). Licensed under [GPL-3.0](LICENSE), like the projects it links.
 
 ---
 
 ## Русский
 
-**UniConnect Core** — одно ядро: **sing-box + Xray + mihomo (Clash)** в одном процессе, плюс OpenVPN, OpenConnect,
-NaiveProxy и DNS-туннель. Работает само по себе (серверы, роутеры, скрипты), подключается как Go-библиотека
-и служит ядром программы [UniConnect](https://github.com/parewes/UniConnect).
+**UniConnect Core** — Go-библиотека: один движок для клиентов, в котором протоколы sing-box, Xray и mihomo
+работают вместе — один процесс, один TUN, один конфиг. Это ядро программы [UniConnect](https://github.com/parewes/UniConnect);
+его можно встроить в свой клиент или запускать отдельно на ПК, сервере и роутере.
 
-* sing-box держит TUN, правила, DNS и свои протоколы (VLESS, Hysteria2, TUIC, AnyTLS, WireGuard, OpenVPN, OpenConnect, NaiveProxy…);
-* `"type": "xray"` — Xray внутри: XHTTP, REALITY, mKCP, XDRIVE, MASQUE, балансировщики из JSON-подписок; `allowInsecure`
-  из старых подписок превращается в закреплённый сертификат сервера (новый Xray этот ключ не принимает);
-* `"type": "clash"` — прокси mihomo из Clash-подписки как есть: AmneziaWG, SSR, Snell, Mieru, Sudoku, TrustTunnel, OpenVPN и др.;
-* `"type": "dnstt"` — туннель через DNS (DoH, DoT, UDP) для сетей, где проходит только DNS; ставится как `detour`.
+* **Подключение:** `go get github.com/parewes/uniconnect-core/v2@latest`, пакет `unicore`: `New → Start → Close`.
+* **Протоколы:** всё из sing-box, Xray (XHTTP, REALITY, mKCP, XDRIVE) и mihomo (AmneziaWG 2.0, SSR, Mieru, Sudoku,
+  TrustTunnel…), плюс OpenVPN, OpenConnect, NaiveProxy (Windows) и DNS-туннель `dnstt`. Список: `uniconnect-core protocols`.
+* **Память:** в простое ~8 МиБ, сразу после нагрузки ~13 МиБ (в v1 — 36 МиБ).
+* **Проверка:** перед каждым релизом все протоколы гоняются через настоящие серверы, TCP и UDP (43 проверки).
+* **Готовые файлы:** [Releases](https://github.com/parewes/uniconnect-core/releases/latest) — Windows, Linux, macOS, OpenWrt.
+  Запуск: `uniconnect-core run -c config.json`. На Linux, macOS и OpenWrt сначала `chmod +x`.
 
-Полный список протоколов сборки: `uniconnect-core protocols`. Каждый протокол перед релизом проверяется с настоящим сервером
-(`unicore/e2e_test.go`, 43 проверки TCP и UDP).
-
-Память: цель GC 50 %, мягкий предел (четверть ОЗУ, 32–256 МиБ) и возврат памяти системе, как только трафик утих.
-После нагрузки ядро держит ~13 МиБ вместо 36 МиБ в v1.0.0, пик ниже на 23 %, скорость та же. Настройки: `--memory-limit`, `--gc-percent`,
-`--no-reclaim`, а также `GOGC` / `GOMEMLIMIT`.
-
-Запуск: `uniconnect-core run -c config.json` (формат конфига — sing-box плюс типы выше, пример выше).
-На Linux, macOS и OpenWrt сначала `chmod +x`. Ядро большое (~100–115 МБ): на роутере нужна флешка или extroot.
-Для большинства MIPS-роутеров OpenWrt (MediaTek, Atheros, Qualcomm) — файл `openwrt-mipsle`, для big-endian — `openwrt-mips`
-(проверить: `opkg print-architecture`), для ARM-роутеров — `linux-armv7` или `linux-arm64`.
-
-Сборка (Go 1.27+): `go build -trimpath -tags "$(cat BUILD_TAGS)" -ldflags "$(cat BUILD_LDFLAGS)" -o uniconnect-core .`
-Тесты всех протоколов: `go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 ./...`
+Новости проекта — в Telegram: [@uniconnect_app](https://t.me/uniconnect_app).

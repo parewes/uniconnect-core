@@ -1,13 +1,13 @@
-// Package unicore is UniConnect Core as a Go library: sing-box with the extra outbound types
-// "xray" (Xray-core), "clash" (mihomo) and "dnstt" (DNS tunnel) in one process.
-//
-// The command line tool in the repository root is a thin wrapper around this package, and GUI shells
-// (desktop, Android via gomobile) can embed the core in their own process instead of starting a second one:
+// Package unicore is UniConnect Core: one engine for proxy clients. It runs the protocols of
+// sing-box, Xray-core and mihomo side by side in one process and one TUN, configured by one JSON
+// document (the sing-box format plus the outbound types "xray", "clash" and "dnstt").
 //
 //	inst, err := unicore.New(unicore.Options{Config: configJSON, Directory: dataDir})
-//	if err != nil { ... }
+//	if err != nil { ... }        // the config is wrong
 //	if err := inst.Start(); err != nil { ... }
 //	defer inst.Close()
+//
+// Build with the tags from BUILD_TAGS and -ldflags=-checklinkname=0 (see the README).
 package unicore
 
 import (
@@ -25,12 +25,12 @@ import (
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/filemanager"
 
-	"github.com/parewes/uniconnect-core/clashout"
-	"github.com/parewes/uniconnect-core/dnsttout"
-	"github.com/parewes/uniconnect-core/xrayout"
+	"github.com/parewes/uniconnect-core/v2/clashout"
+	"github.com/parewes/uniconnect-core/v2/dnsttout"
+	"github.com/parewes/uniconnect-core/v2/xrayout"
 )
 
-// CoreVersion is set by the linker (-X github.com/parewes/uniconnect-core/unicore.CoreVersion=...).
+// CoreVersion is set by the linker (-X github.com/parewes/uniconnect-core/v2/unicore.CoreVersion=...).
 var CoreVersion = "dev"
 
 // Options describe one core instance.
