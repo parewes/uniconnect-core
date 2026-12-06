@@ -83,6 +83,8 @@ they can be mixed freely in one config.
 | `"xray"` | Xray-core | VLESS (XHTTP, REALITY, Vision, ML-KEM encryption), VMess, Trojan, Shadowsocks, WireGuard, Hysteria 2, MASQUE · TCP, mKCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, XDRIVE · balancers from 3x-ui / Remnawave / Marzban JSON |
 | `"clash"` | mihomo | Shadowsocks (+obfs, v2ray-plugin, shadow-tls, restls, kcptun), SSR, VMess, VLESS, Trojan, Snell v1–v6, Hysteria v1/v2, TUIC v4/v5, WireGuard / **AmneziaWG 2.0**, SSH, Mieru, AnyTLS, Sudoku, MASQUE, TrustTunnel, ShadowQUIC, OpenVPN, Tailscale, ZeroTier, EasyTier, gost relay |
 | `"dnstt"` | UniConnect | DNS tunnel over DoH, DoT or plain DNS — for networks where only DNS gets through |
+| `"unblock"` | UniConnect | detour that reshapes the first packets of a TCP connection to the server (split SNI, small TLS records, slow start); `uniconnect-core probe` tests the profiles |
+| `"balance"` | UniConnect | group where all members carry traffic together; a member that stops answering drops out |
 
 Left out on purpose: IKEv2/IPsec, L2TP, PPTP, SSTP and SoftEther need a system network adapter of their own
 (the core keeps everything in one TUN); PPTP is also broken cryptographically.

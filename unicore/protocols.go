@@ -92,6 +92,8 @@ func Protocols() []Protocol {
 		m("SOCKS5, HTTP", "socks5, http", ""),
 
 		Protocol{"dnstt (DNS tunnel over DoH / DoT / UDP)", "uniconnect", "dnstt", "transport: use as detour of socks/ss/ssh outbound"},
+		Protocol{"Unblock (reshapes the first packets of a TCP connection to the server)", "uniconnect", "unblock", "transport: use as detour of a server outbound"},
+		Protocol{"Balance (all members carry traffic together; a dead member drops out)", "uniconnect", "balance", "group: like urltest, but every live member is used"},
 	)
 	return list
 }

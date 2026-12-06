@@ -11,6 +11,7 @@ require (
 	github.com/xtaci/kcp-go/v5 v5.7.11
 	github.com/xtaci/smux v1.5.62
 	github.com/xtls/xray-core v1.260327.1-0.20261127182534-ded8443fee25
+	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
 	www.bamsoftware.com/git/dnstt.git v1.20260501.0
 )
@@ -260,7 +261,6 @@ require (
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20261020153306-9f2b28d4331a // indirect
 	golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f // indirect
 	golang.org/x/mod v0.42.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/term v0.48.0 // indirect

@@ -39,5 +39,8 @@ func ExampleProtocols() {
 			fmt.Println(p.Type)
 		}
 	}
-	// Output: dnstt
+	// Output:
+	// dnstt
+	// unblock
+	// balance
 }

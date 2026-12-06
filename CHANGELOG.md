@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* `unblock` outbound, `balance` group and the `probe` command (used by UniConnect 2.0).
+
 ## v2.0.0 — 2026-12-02
 
 UniConnect Core is now a Go library with a command line tool on top.
