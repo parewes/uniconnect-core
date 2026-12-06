@@ -19,6 +19,14 @@ The config is a normal **sing-box config** with three extra outbound types:
 * **`"type": "clash"`** — a mihomo proxy taken as is from a Clash subscription (`"proxy": { name, type, server, … }`):
   AmneziaWG, SSR, Snell, Mieru, Sudoku, TrustTunnel, ShadowQUIC, MASQUE, Tailscale, ZeroTier, EasyTier and others.
 * **`"type": "dnstt"`** — a tunnel through DNS queries (DoH, DoT or plain UDP DNS) for networks where only DNS passes.
+* **`"type": "unblock"`** — a detour that reshapes the first packets of a TCP connection to the server (split SNI,
+  small TLS records, slow start) for providers that block servers by their first packets; `uniconnect-core probe`
+  tests every profile and prints JSON.
+* **`"type": "balance"`** — a group where **all members carry traffic together**: connections are spread over the
+  live members (rendezvous hash by destination, so one site stays on one member; or `"strategy": "round-robin"`),
+  a member that stops answering or fails to open a connection drops out at once and its sites move to the others.
+  Liveness uses the same URL-test history as `urltest` (`url`, `interval`, `idle_timeout`). It is a plain outbound
+  for the router (not a Clash group), so the choice is made per connection.
 
 `uniconnect-core protocols` prints every protocol of the build as JSON. In short:
 
@@ -27,7 +35,7 @@ The config is a normal **sing-box config** with three extra outbound types:
 | sing-box | VLESS (REALITY, Vision), VMess, Trojan, Shadowsocks (AEAD, 2022), ShadowTLS, AnyTLS, Snell v4/v6, Hysteria v1/v2, TUIC v5, WireGuard, **OpenVPN**, **OpenConnect (AnyConnect)**, **NaiveProxy** (Windows), SSH, Tor, SOCKS, HTTP |
 | Xray | VLESS (XHTTP, REALITY, Vision, ML-KEM encryption), VMess, Trojan, Shadowsocks, WireGuard, Hysteria 2, MASQUE; transports TCP, mKCP, WS, gRPC, HTTPUpgrade, XHTTP, XDRIVE |
 | mihomo | SS (+obfs, v2ray-plugin, shadow-tls, restls, kcptun…), SSR, VMess, VLESS, Trojan, Snell v1–v6, Hysteria v1/v2, TUIC v4/v5, WireGuard/AmneziaWG 2.0, SSH, Mieru, AnyTLS, Sudoku, MASQUE, TrustTunnel, ShadowQUIC, OpenVPN, Tailscale, ZeroTier, EasyTier, gost relay |
-| UniConnect | dnstt (DNS tunnel) |
+| UniConnect | dnstt (DNS tunnel), unblock (first-packet shaping), balance (group: all members together) |
 
 Not included on purpose: IKEv2/IPsec, L2TP, PPTP, SSTP and SoftEther need their own system network adapter
 (the core keeps everything in one TUN), PPTP is also broken cryptographically.

@@ -25,8 +25,12 @@ import (
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/filemanager"
 
+	"github.com/sagernet/sing-box/adapter"
+
+	"github.com/parewes/uniconnect-core/balanceout"
 	"github.com/parewes/uniconnect-core/clashout"
 	"github.com/parewes/uniconnect-core/dnsttout"
+	"github.com/parewes/uniconnect-core/unblock"
 	"github.com/parewes/uniconnect-core/xrayout"
 )
 
@@ -58,6 +62,8 @@ func Context(parent context.Context) context.Context {
 	xrayout.Register(outbounds)
 	clashout.Register(outbounds)
 	dnsttout.Register(outbounds)
+	unblock.RegisterOutbound(outbounds) // «Разблокировать сервер»: детур, который перекраивает первые пакеты
+	balanceout.Register(outbounds)      // группа «balance»: все участники вместе, упавший выпадает
 	return box.Context(parent, include.InboundRegistry(), outbounds, include.EndpointRegistry(),
 		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 }
@@ -134,6 +140,11 @@ func (i *Instance) Close() error {
 		ReleaseMemory()
 	})
 	return i.closeErr
+}
+
+// Outbound returns a started outbound by tag (used by the "probe" self-test).
+func (i *Instance) Outbound(tag string) (adapter.Outbound, bool) {
+	return i.box.Outbound().Outbound(tag)
 }
 
 // Version is a one-line description of the core and its engines.
