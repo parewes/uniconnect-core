@@ -40,6 +40,7 @@ var _ adapter.Outbound = (*Outbound)(nil)
 
 type Outbound struct {
 	outbound.Adapter
+	ctx       context.Context
 	logger    log.ContextLogger
 	proxy     C.Proxy
 	dnsRouter adapter.DNSRouter
@@ -64,6 +65,7 @@ func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, t
 	}
 	return &Outbound{
 		Adapter:   outbound.NewAdapter(Type, tag, networks, nil),
+		ctx:       ctx,
 		logger:    logger,
 		proxy:     proxy,
 		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
@@ -98,6 +100,9 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		return nil
 	}
 	watchInterface(h.network)
+	if err := useCoreResolver(h.ctx, h.dnsRouter); err != nil {
+		return err
+	}
 	scope.Add(func() error { return h.proxy.Close() })
 	return nil
 }
@@ -159,35 +164,97 @@ func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
+	c := &packetConn{resolve: func(domain string) (netip.Addr, error) {
+		if h.dnsRouter == nil {
+			return netip.Addr{}, E.New("no DNS for ", domain)
+		}
+		addrs, err := h.dnsRouter.Lookup(ctx, domain, adapter.DNSQueryOptions{})
+		if err != nil {
+			return netip.Addr{}, err
+		}
+		if len(addrs) == 0 {
+			return netip.Addr{}, E.New("no address for ", domain)
+		}
+		return addrs[0], nil
+	}}
 	dest := destination
-	if dest.IsFqdn() && h.dnsRouter != nil { // UDP в mihomo — по IP
-		addrs, err := h.dnsRouter.Lookup(ctx, dest.Fqdn, adapter.DNSQueryOptions{})
+	if dest.IsFqdn() { // UDP в mihomo — по IP
+		addr, err := c.lookup(dest)
 		if err != nil {
 			return nil, err
 		}
-		if len(addrs) > 0 {
-			dest = M.SocksaddrFrom(addrs[0], dest.Port)
-		}
+		dest = M.SocksaddrFrom(addr.Addr(), addr.Port())
 	}
 	h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 	pc, err := h.proxy.ListenPacketContext(ctx, meta(C.UDP, dest))
 	if err != nil {
 		return nil, err
 	}
-	return &packetConn{PacketConn: pc}, nil
+	c.PacketConn = pc
+	return c, nil
 }
 
-// адрес назначения от sing-box может быть M.Socksaddr — mihomo ждёт *net.UDPAddr
-type packetConn struct{ net.PacketConn }
+// sing-box шлёт каждый пакет на тот адрес, что просил клиент, — в том числе на доменное имя, а mihomo
+// понимает только IP. Имя разрешаем один раз, а ответы с этого IP отдаём обратно как от имени:
+// иначе клиент (и подмена FakeIP в TUN) не узнает отправителя.
+type packetConn struct {
+	net.PacketConn
+	resolve func(domain string) (netip.Addr, error)
+	access  sync.Mutex
+	byName  map[M.Socksaddr]netip.AddrPort
+	byAddr  map[netip.AddrPort]M.Socksaddr
+}
+
+func (c *packetConn) lookup(name M.Socksaddr) (netip.AddrPort, error) {
+	c.access.Lock()
+	addr, ok := c.byName[name]
+	c.access.Unlock()
+	if ok {
+		return addr, nil
+	}
+	ip, err := c.resolve(name.Fqdn)
+	if err != nil {
+		return netip.AddrPort{}, err
+	}
+	addr = netip.AddrPortFrom(ip.Unmap(), name.Port)
+	c.access.Lock()
+	defer c.access.Unlock()
+	if c.byName == nil {
+		c.byName = make(map[M.Socksaddr]netip.AddrPort)
+		c.byAddr = make(map[netip.AddrPort]M.Socksaddr)
+	}
+	c.byName[name] = addr
+	c.byAddr[addr] = name
+	return addr, nil
+}
 
 func (c *packetConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if sa, ok := addr.(M.Socksaddr); ok {
+		target := netip.AddrPortFrom(sa.Addr.Unmap(), sa.Port)
 		if sa.IsFqdn() {
-			return 0, net.InvalidAddrError("domain UDP address")
+			var err error
+			if target, err = c.lookup(sa); err != nil {
+				return 0, err
+			}
 		}
-		addr = net.UDPAddrFromAddrPort(netip.AddrPortFrom(sa.Addr.Unmap(), sa.Port))
+		addr = net.UDPAddrFromAddrPort(target)
 	}
 	return c.PacketConn.WriteTo(p, addr)
+}
+
+func (c *packetConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	n, addr, err := c.PacketConn.ReadFrom(p)
+	if err != nil {
+		return n, addr, err
+	}
+	from := M.SocksaddrFromNet(addr).Unwrap()
+	c.access.Lock()
+	name, ok := c.byAddr[from.AddrPort()]
+	c.access.Unlock()
+	if ok {
+		return n, name, nil
+	}
+	return n, addr, nil
 }
 
 type boundPacket struct {
@@ -199,10 +266,8 @@ func (b *boundPacket) Read(p []byte) (int, error) {
 	n, _, err := b.PacketConn.ReadFrom(p)
 	return n, err
 }
-func (b *boundPacket) Write(p []byte) (int, error) {
-	return (&packetConn{b.PacketConn}).WriteTo(p, b.dest)
-}
-func (b *boundPacket) RemoteAddr() net.Addr { return b.dest }
+func (b *boundPacket) Write(p []byte) (int, error) { return b.PacketConn.WriteTo(p, b.dest) }
+func (b *boundPacket) RemoteAddr() net.Addr        { return b.dest }
 
 // Version of the embedded mihomo.
 func Version() string { return C.Version }

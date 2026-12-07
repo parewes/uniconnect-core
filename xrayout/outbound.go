@@ -393,6 +393,9 @@ func (c *packetConn) ReadFrom(p []byte) (int, net.Addr, error) {
 		} else {
 			addr = M.SocksaddrFrom(M.AddrFromIP(src.Address.IP()), uint16(src.Port))
 		}
+		if addr.IsFqdn() { // у домена нет UDPAddr: пустой адрес отправителя, и ответ терялся
+			return n, addr, nil
+		}
 		return n, addr.UDPAddr(), nil
 	case <-c.closed:
 		return 0, nil, io.EOF
