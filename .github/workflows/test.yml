@@ -15,4 +15,12 @@ jobs:
       - name: Vet
         run: go vet -tags "$(cat BUILD_TAGS)" ./...
       - name: Protocol tests
-        run: go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m ./...
+        # the failing lines also go into an annotation: it is readable without signing in, the full log is not
+        run: |
+          go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m ./... > test.log 2>&1 || {
+            cat test.log
+            short() { cut -c1-250 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
+            echo "::error::$(grep -E '^ *--- FAIL|_test\.go:[0-9]+:|^FAIL|^panic|^fatal error' test.log | head -n 30 | short)...%0A$(tail -n 10 test.log | short)"
+            exit 1
+          }
+          cat test.log
