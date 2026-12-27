@@ -57,6 +57,8 @@ func Protocols() []Protocol {
 	}
 	if featureNaive {
 		list = append(list, sb("NaiveProxy (Chromium network stack)", "naive", "libcronet is embedded and unpacked on first use"))
+	} else {
+		list = append(list, Protocol{"NaiveProxy (HTTP/2, HTTP/3)", "uniconnect", "naive", "the client of our own engine: not with --old-engines"})
 	}
 	list = append(list,
 		x("VLESS (+XHTTP, REALITY, Vision, VLESS Encryption/ML-KEM)", ""),

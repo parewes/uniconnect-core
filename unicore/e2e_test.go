@@ -318,8 +318,6 @@ func dnsttServer(t *testing.T, domain string, upstreamPort int) (udpPort int, pu
 
 func hasType(_ string, typ string) bool {
 	switch typ {
-	case C.TypeNaive:
-		return featureNaive
 	case C.TypeOpenVPNClient, C.TypeOpenVPNServer:
 		return featureOpenVPN
 	}
@@ -331,7 +329,7 @@ func TestE2EProtocols(t *testing.T)           { e2eProtocols(t, false) }
 func TestE2EProtocolsOldEngines(t *testing.T) { e2eProtocols(t, true) }
 
 // oldOnly are the cases the engine of our own cannot take yet.
-var oldOnly = map[string]bool{"singbox/wireguard": true, "singbox/openvpn": true, "singbox/naive": true, "xray/vless-balancer": true, "clash/openvpn": true}
+var oldOnly = map[string]bool{"singbox/wireguard": true, "singbox/openvpn": true, "singbox/naive": featureNaive, "xray/vless-balancer": true, "clash/openvpn": true}
 
 func e2eProtocols(t *testing.T, oldEngines bool) {
 	if testing.Short() {
@@ -383,10 +381,12 @@ func e2eProtocols(t *testing.T, oldEngines bool) {
 			"users": []any{obj{"username": "u", "password": e2ePass}},
 			"tls":   obj{"certificate_path": e.certPath, "key_path": e.keyPath, "verify_client_certificate": "none"}})
 	}
-	if hasType("outbound", C.TypeNaive) {
-		server["inbounds"] = append(server["inbounds"].([]any), in("naive", "naive", obj{"users": []any{obj{"username": "u", "password": e2ePass}}, "tls": e.serverTLS()}))
-	}
+	server["inbounds"] = append(server["inbounds"].([]any), in("naive", "naive", obj{"users": []any{obj{"username": "u", "password": e2ePass}}, "tls": e.serverTLS()}))
 	startCore(t, server)
+	naiveTLS := clientTLS()
+	if featureNaive { // the network code of Chrome checks the certificate always
+		naiveTLS = obj{"enabled": true, "certificate_path": e.certPath}
+	}
 
 	// Xray server: transports that only Xray serves
 	xin := func(tag, proto string, settings, stream obj) obj {
@@ -449,8 +449,7 @@ func e2eProtocols(t *testing.T, oldEngines bool) {
 			"private_key": e.wgCliPriv, "peers": []any{obj{"address": "127.0.0.1", "port": port["wg"], "public_key": e.wgSrvPub, "allowed_ips": []string{"0.0.0.0/0"}}}}, udp: true},
 		{name: "singbox/openvpn", endpoint: true, out: obj{"type": "openvpn-client", "server": "127.0.0.1", "server_port": port["ovpn"], "network": "udp",
 			"username": "u", "password": e2ePass, "tls": obj{"certificate_path": e.certPath, "server_name": "test.local"}}, udp: true},
-		{name: "singbox/naive", out: sb("naive", "naive", obj{"username": "u", "password": e2ePass, "tls": obj{"enabled": true,
-			"certificate_path": e.certPath}})},
+		{name: "singbox/naive", out: sb("naive", "naive", obj{"username": "u", "password": e2ePass, "tls": naiveTLS})},
 
 		// Xray inside the core
 		{name: "xray/vless-tcp", out: xray("vless", obj{"address": "127.0.0.1", "port": port["vless"], "id": e2eUUID, "encryption": "none"}, nil), udp: true},
@@ -525,8 +524,8 @@ func e2eProtocols(t *testing.T, oldEngines bool) {
 		switch {
 		case c.skip != "":
 			continue
-		case typ == C.TypeNaive && !hasType("outbound", C.TypeNaive):
-			c.skip = "naive is not in this build (Windows build embeds it)"
+		case typ == C.TypeNaive && !featureNaive && oldEngines:
+			c.skip = "the old naive is not in this build (Windows build embeds it)"
 			continue
 		case typ == C.TypeOpenVPNClient && !hasType("endpoint", C.TypeOpenVPNClient):
 			c.skip = "openvpn is not in this build"

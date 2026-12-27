@@ -35,7 +35,7 @@ func Example() {
 // Every protocol of this build, grouped by engine.
 func ExampleProtocols() {
 	for _, p := range unicore.Protocols() {
-		if p.Engine == "uniconnect" {
+		if p.Engine == "uniconnect" && p.Type != "naive" { // that one is of Chrome where the build has its library
 			fmt.Println(p.Type)
 		}
 	}
