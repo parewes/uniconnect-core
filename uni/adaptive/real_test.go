@@ -106,6 +106,24 @@ func (b *box) stops(raw []byte) bool {
 	return f.blocked
 }
 
+// untouched counts the connections to a site that begin with its hello as the program has sent it: no fakes, nothing cut.
+func (b *box) untouched(host string) (n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, f := range b.seen {
+		var data []byte
+		for _, raw := range f.packets[:min(len(f.packets), 2)] { // a big hello takes two
+			p, _ := parsePacket(raw)
+			data = append(data, p.payload()...)
+			if h, ok := readHello(data); ok && !h.incomplete && h.host == host {
+				n++
+				break
+			}
+		}
+	}
+	return
+}
+
 // quicBox believes the first hello it can put together: every connection id is a connection of its own.
 func quicBox(out [][]byte) bool {
 	hellos := map[string]*cryptoData{}
@@ -376,16 +394,19 @@ func TestRealSearch(t *testing.T) {
 			if want := sha256.Sum256(data); string(b) != hex.EncodeToString(want[:]) {
 				t.Error("the site has got something else")
 			}
-			was := r.engine.Treated("svc")
-			if was < 2 {
-				t.Errorf("treated %d connections", was)
+			if n := r.engine.Treated("svc"); n < 2 {
+				t.Errorf("treated %d connections", n)
 			}
+			was := r.box.untouched(free)
 			if resp, err = c.Get("https://" + free + "/"); err != nil {
 				t.Fatal(err)
 			}
 			_ = resp.Body.Close()
-			if now := r.engine.Treated("svc"); now != was {
-				t.Error("a connection to another site was changed")
+			if n := r.box.untouched(free) - was; n != 1 {
+				t.Errorf("a connection to another site was changed: %d of one have come as they were", n)
+			}
+			if n := r.box.untouched(blocked); n > 1 { // the first attempt of the search goes without tricks
+				t.Errorf("%d connections to the blocked site have come without tricks", n)
 			}
 			// a second search in the same network is one attempt
 			if s, err = p.Pick(context.Background(), "svc"); err != nil || !s.Parts[Web].Known || s.Parts[Web].Attempts != 1 {
