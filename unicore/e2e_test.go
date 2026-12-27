@@ -613,7 +613,15 @@ func (e *e2eEnv) checkCase(t *testing.T, name string, c e2eCase, port int) {
 		if c.small {
 			path, want = "/small", e.small
 		}
-		got, err := httpVia(port, fmt.Sprintf("http://%s:%d%s", target, e.httpPort, path))
+		link, attempts := fmt.Sprintf("http://%s:%d%s", target, e.httpPort, path), 2
+		if strings.Contains(c.name, "openvpn") { // after a reload its handshake takes a few seconds, more on Windows
+			attempts = 10
+		}
+		start := time.Now()
+		got, err := httpVia(port, link, attempts)
+		if d := time.Since(start); d > time.Second {
+			t.Logf("connected in %s", d.Round(100*time.Millisecond))
+		}
 		if err != nil {
 			t.Fatalf("tcp: %v", err)
 		}
@@ -670,7 +678,7 @@ func dohRelay(t *testing.T, e *e2eEnv, udpPort int) string {
 	return fmt.Sprintf("https://%s/dns-query", ln.Addr())
 }
 
-func httpVia(proxyPort int, url string) ([]byte, error) {
+func httpVia(proxyPort int, url string, attempts int) ([]byte, error) {
 	d, err := proxy.SOCKS5("tcp", fmt.Sprintf("127.0.0.1:%d", proxyPort), nil, proxy.Direct)
 	if err != nil {
 		return nil, err
@@ -681,7 +689,7 @@ func httpVia(proxyPort int, url string) ([]byte, error) {
 	}
 	cl := &http.Client{Transport: tr, Timeout: 20 * time.Second}
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ { // L3 tunnels need a moment for the handshake
+	for attempt := 0; attempt < attempts; attempt++ { // L3 tunnels need a moment for the handshake
 		resp, err := cl.Get(url)
 		if err == nil {
 			defer resp.Body.Close()

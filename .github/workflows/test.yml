@@ -50,8 +50,7 @@ jobs:
             cat "$name.log"
             pass=$(grep -cE '^ *--- PASS' "$name.log" || true); fail=$(grep -cE '^ *--- FAIL' "$name.log" || true); skip=$(grep -cE '^ *--- SKIP' "$name.log" || true)
             echo "::notice title=$name $RUNNER_OS::passed $pass, failed $fail, skipped $skip%0A$(grep -E '^ *--- (PASS|FAIL|SKIP)' "$name.log" | head -n 90 | esc)"
-            details=$(grep -E '_test\.go:[0-9]+:|^ *--- FAIL|^FAIL|^panic|^fatal error|cannot|undefined' "$name.log" | head -n 90 | esc || true)
-            if [ -n "$details" ]; then echo "::error title=$name $RUNNER_OS::$details"; fi
+ echo "::error title=$name $RUNNER_OS::$details"; fi
           }
           run units ./uni/... ./uniout/...
           run servers -run '^TestNativeEngine$' ./unicore
