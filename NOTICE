@@ -1,0 +1,15 @@
+UniConnect Core
+Licensed under GPL-3.0 (see LICENSE).
+
+Parts of the engine in uni/ were written after the source code of these projects. Their authors keep their rights; the
+files concerned name the source at the top.
+
+* Xray-core, https://github.com/XTLS/Xray-core, MPL-2.0
+  REALITY client, XTLS Vision, XHTTP, browser headers, naming of gRPC methods.
+* sing-vmess, https://github.com/SagerNet/sing-vmess, GPL-3.0
+  VMess, XUDP, details of Vision.
+
+Parts outside uni/ that existed before keep the notices they have; dnsttout is adapted from dnstt by David Fifield (public
+domain).
+
+Libraries are listed in go.mod with their own licenses.

@@ -43,4 +43,5 @@ func ExampleProtocols() {
 	// dnstt
 	// unblock
 	// balance
+	// reload
 }

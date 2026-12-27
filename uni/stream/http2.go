@@ -274,7 +274,11 @@ func (c *grpcConn) Read(p []byte) (int, error) {
 			if h[0] != 0 {
 				return 0, errors.New("grpc: compressed message")
 			}
-			c.message = int(binary.BigEndian.Uint32(h[1:]))
+			size := binary.BigEndian.Uint32(h[1:])
+			if size > 1<<30 {
+				return 0, errors.New("grpc: message is too big")
+			}
+			c.message = int(size)
 			continue
 		}
 		tag, err := c.r.ReadByte()
