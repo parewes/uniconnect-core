@@ -53,6 +53,12 @@ func (s *socket) SetWriteDeadline(time.Time) error          { return nil }
 func (s *socket) SetReadBuffer(int) error                   { return nil } // asked for in uni.Direct
 func (s *socket) SetWriteBuffer(int) error                  { return nil }
 
+// Socket is a packet conn of the engine for libraries that want one of the standard library: they talk to one server and
+// see it under the address peer.
+func Socket(pc uni.PacketConn, server uni.Target, peer net.Addr) net.PacketConn {
+	return &socket{PacketConn: pc, server: server, peer: peer}
+}
+
 func asSocket(pc uni.PacketConn, server uni.Target) (net.PacketConn, net.Addr, error) {
 	if s, ok := pc.(uni.Socket); ok { // a real socket: the library can send many packets in one call
 		return s.Socket(server)

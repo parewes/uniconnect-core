@@ -1,4 +1,4 @@
-package hysteria2
+package quicx
 
 import (
 	"context"
@@ -16,16 +16,16 @@ import (
 )
 
 const (
-	defaultHop = 30 * time.Second
-	minHop     = 5 * time.Second
+	DefaultHop = 30 * time.Second
+	MinHop     = 5 * time.Second
 )
 
-// ports is a list of port ranges.
-type ports [][2]uint16
+// Ports is a list of port ranges.
+type Ports [][2]uint16
 
-// parsePorts understands "20000-30000", "20000:30000" and lists with commas.
-func parsePorts(list []string) (ports, error) {
-	var out ports
+// ParsePorts understands "20000-30000", "20000:30000" and lists with commas.
+func ParsePorts(list []string) (Ports, error) {
+	var out Ports
 	for _, item := range list {
 		for _, s := range strings.Split(item, ",") {
 			if s = strings.TrimSpace(s); s == "" {
@@ -49,7 +49,7 @@ func parsePorts(list []string) (ports, error) {
 	return out, nil
 }
 
-func (p ports) pick() uint16 {
+func (p Ports) pick() uint16 {
 	total := 0
 	for _, r := range p {
 		total += int(r[1]) - int(r[0]) + 1
@@ -71,7 +71,7 @@ type hopper struct {
 	*wire.Queue
 	via      uni.Dialer
 	server   uni.Target
-	ports    ports
+	ports    Ports
 	min, max time.Duration
 
 	mu        sync.Mutex
@@ -79,7 +79,8 @@ type hopper struct {
 	to        uni.Target
 }
 
-func newHopper(ctx context.Context, via uni.Dialer, server uni.Target, p ports, low, high time.Duration) (*hopper, error) {
+// NewHopper is a packet socket to the server that changes ports after low to high.
+func NewHopper(ctx context.Context, via uni.Dialer, server uni.Target, p Ports, low, high time.Duration) (uni.PacketConn, error) {
 	h := &hopper{Queue: wire.NewQueue(1024), via: via, server: server, ports: p, min: low, max: high}
 	if err := h.hop(ctx); err != nil {
 		return nil, err
@@ -97,7 +98,7 @@ func (h *hopper) run() {
 			return
 		case <-t.C:
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), minHop)
+		ctx, cancel := context.WithTimeout(context.Background(), MinHop)
 		_ = h.hop(ctx) // no socket now: stay on the old port, try the next time
 		cancel()
 	}

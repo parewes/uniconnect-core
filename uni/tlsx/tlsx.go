@@ -28,7 +28,16 @@ type Config struct {
 	Reality      *Reality
 	// HTTP1 offers only http/1.1, whatever the browser would offer: WebSocket and HTTPUpgrade need it.
 	HTTP1 bool
+	// SignHello may change the session id, the 32 bytes at SessionIDAt of a finished ClientHello: ShadowTLS 3 signs it there.
+	SignHello func(hello []byte)
+	// SmallKeys offers no post-quantum key: the hello then fits into one packet. ShadowTLS 2 and some old servers need it.
+	SmallKeys bool
+	// TLS12 forbids TLS 1.3.
+	TLS12 bool
 }
+
+// SessionIDAt is where the session id is in every ClientHello (without the header of the record).
+const SessionIDAt = 39
 
 // HandshakeTimeout applies when the context has no deadline of its own.
 const HandshakeTimeout = 15 * time.Second
@@ -66,6 +75,13 @@ var fingerprints = map[string]utls.ClientHelloID{
 	"qq":         utls.HelloQQ_Auto,
 	"random":     utls.HelloChrome_Auto,
 	"randomized": utls.HelloRandomizedALPN,
+}
+
+// smallKeys are the last versions of the browsers without post-quantum keys.
+var smallKeys = map[string]utls.ClientHelloID{
+	utls.HelloChrome_Auto.Client:  utls.HelloChrome_120,
+	utls.HelloFirefox_Auto.Client: utls.HelloFirefox_120,
+	utls.HelloSafari_Auto.Client:  utls.HelloSafari_16_0,
 }
 
 func fingerprint(name string) (utls.ClientHelloID, error) {
@@ -114,6 +130,12 @@ func (c *Config) Standard() *tls.Config {
 	if len(c.PinnedSHA256) > 0 {
 		t.InsecureSkipVerify, t.VerifyPeerCertificate = true, c.verify
 	}
+	if c.SmallKeys {
+		t.CurvePreferences = []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}
+	}
+	if c.TLS12 {
+		t.MaxVersion = tls.VersionTLS12
+	}
 	return t
 }
 
@@ -152,11 +174,27 @@ func (c *Config) browser(ctx context.Context, conn net.Conn) (Conn, error) {
 	if len(c.PinnedSHA256) > 0 {
 		cfg.InsecureSkipVerify, cfg.VerifyPeerCertificate = true, c.verify
 	}
+	if c.SmallKeys {
+		if small, ok := smallKeys[id.Client]; ok {
+			id = small
+		}
+	}
 	u := utls.UClient(conn, cfg, id)
 	if c.HTTP1 {
 		if err := offerHTTP1(u); err != nil {
 			return nil, err
 		}
+	}
+	if c.SignHello != nil {
+		if err := u.BuildHandshakeState(); err != nil {
+			return nil, err
+		}
+		hello := u.HandshakeState.Hello
+		if len(hello.Raw) < SessionIDAt+32 || len(hello.SessionId) != 32 {
+			return nil, errors.New("tls: unexpected ClientHello")
+		}
+		c.SignHello(hello.Raw)
+		copy(hello.SessionId, hello.Raw[SessionIDAt:])
 	}
 	return uConn{u}, u.HandshakeContext(ctx)
 }

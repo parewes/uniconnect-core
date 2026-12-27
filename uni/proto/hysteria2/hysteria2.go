@@ -58,7 +58,7 @@ const (
 type client struct {
 	c      Config
 	via    uni.Dialer
-	ports  ports
+	ports  quicx.Ports
 	shared quicx.Shared[*session]
 }
 
@@ -82,16 +82,16 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 	if c.Obfs != "" && c.ObfsPassword == "" {
 		return fail(errors.New("the obfuscation needs a password"))
 	}
-	p, err := parsePorts(c.Ports)
+	p, err := quicx.ParsePorts(c.Ports)
 	if err != nil {
 		return fail(err)
 	}
 	if c.HopMin == 0 {
-		c.HopMin = defaultHop
+		c.HopMin = quicx.DefaultHop
 	}
 	c.HopMax = max(c.HopMin, c.HopMax)
-	if c.HopMin < minHop {
-		return fail(fmt.Errorf("ports cannot change more often than every %s", minHop))
+	if c.HopMin < quicx.MinHop {
+		return fail(fmt.Errorf("ports cannot change more often than every %s", quicx.MinHop))
 	}
 	h := &client{c: c, via: via, ports: p}
 	h.shared.Open = h.open
@@ -117,7 +117,7 @@ func (h *client) open(ctx context.Context) (*session, error) {
 	var pc uni.PacketConn
 	var err error
 	if len(h.ports) > 0 {
-		pc, err = newHopper(ctx, h.via, h.c.Server, h.ports, h.c.HopMin, h.c.HopMax)
+		pc, err = quicx.NewHopper(ctx, h.via, h.c.Server, h.ports, h.c.HopMin, h.c.HopMax)
 	} else {
 		pc, err = h.via.ListenUDP(ctx, h.c.Server)
 	}

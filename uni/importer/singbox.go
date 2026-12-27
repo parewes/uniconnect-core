@@ -135,10 +135,15 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		s.Protocol = config.Trojan
 	case "shadowsocks":
 		s.Protocol, s.Method = config.Shadowsocks, n.text("method")
+		options := n.text("plugin_opts")
 		if p := n.text("plugin"); p != "" {
-			return s, fmt.Errorf("the plugin %s is not in the new engine yet", p)
+			o := newNode(sip003(p, options), n.path+".plugin_opts", n.r)
+			n.subs = append(n.subs, o)
+			if err = plugin(p, o, "", &s); err != nil {
+				return
+			}
 		}
-		n.skip("plugin_opts") // nothing without a plugin
+		s.UDPOverTCP, err = overTCP(n)
 	case "socks":
 		s.Protocol = config.SOCKS
 		if v := n.text("version"); v != "" && v != "5" {
@@ -186,7 +191,11 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		}
 		s.WireGuard, s.Address, s.Port = w, "", 0
 	default:
-		return s, fmt.Errorf("%s: %w", typ, errUnsupported)
+		if known, e := singboxThird(n, typ, &s); !known {
+			return s, fmt.Errorf("%s: %w", typ, errUnsupported)
+		} else if err = e; err == nil && typ == "naive" {
+			s.UDPOverTCP, err = overTCP(n)
+		}
 	}
 	return
 }

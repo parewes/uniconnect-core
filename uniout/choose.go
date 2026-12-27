@@ -60,7 +60,12 @@ func (r *Registry) note(tag, why string) {
 func (r *Registry) CreateOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, typ string, options any) (adapter.Outbound, error) {
 	why := ""
 	switch typ {
-	case "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria2", "tuic", "anytls", "xray", "clash":
+	case "naive":
+		if naiveChrome { // it has the network code of Chrome inside: a better disguise than ours
+			break
+		}
+		fallthrough
+	case "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria2", "tuic", "anytls", "xray", "clash", "ssh", "snell", "shadowtls", "hysteria":
 		why = "the new engine is switched off"
 		if !r.off {
 			o, err := create(ctx, logger, tag, typ, options)
@@ -127,7 +132,7 @@ func RegisterNative(registry *outbound.Registry) {
 			return nil, errors.New("wireguard: no keys")
 		}
 		networks := []string{N.NetworkTCP, N.NetworkUDP}
-		if s.Protocol == config.HTTP {
+		if onlyTCP(s) {
 			networks = networks[:1]
 		}
 		h, err := assemble(ctx, logger, tag, s.Protocol, s, networks, o.DialerOptions)
@@ -163,7 +168,7 @@ func assemble(ctx context.Context, logger log.ContextLogger, tag, typ string, s 
 		tunnel:  s.Protocol == config.WireGuardP,
 	}
 	switch s.Protocol {
-	case config.Hysteria, config.Tuic:
+	case config.Hysteria, config.Tuic, config.HysteriaV1, config.SSHProto, config.MieruProto, config.NaiveProto, config.Trust:
 		h.shared = true
 	}
 	if t := s.Transport; t != nil {
@@ -240,14 +245,26 @@ func read(ctx context.Context, typ string, options any, dial option.DialerOption
 		return nil, nil, errors.New("VLESS without encryption: Xray lets it go only to private addresses") // and says so itself
 	}
 	if typ == "clash" { // mihomo carries UDP only if told to, except for these two
-		if p, _ := m["proxy"].(map[string]any); p["udp"] != true && s.Protocol != config.Hysteria && s.Protocol != config.Tuic {
+		if p, _ := m["proxy"].(map[string]any); p["udp"] != true && !slices.Contains([]string{config.Hysteria, config.Tuic, config.HysteriaV1, config.SudokuProto}, s.Protocol) {
 			networks = []string{N.NetworkTCP}
 		}
 	}
-	if s.Protocol == config.HTTP {
+	if onlyTCP(s) {
 		networks = []string{N.NetworkTCP}
 	}
 	return s, networks, nil
+}
+
+func onlyTCP(s *config.Server) bool {
+	switch s.Protocol {
+	case config.HTTP, config.SSHProto, config.Pipe:
+		return true
+	case config.NaiveProto:
+		return !s.UDPOverTCP
+	case config.SnellProto:
+		return s.Snell != nil && (s.Snell.Version == 1 || s.Snell.Version == 2)
+	}
+	return false
 }
 
 func private(address string) bool {
@@ -295,12 +312,18 @@ func untested(s *config.Server) string {
 		if !slices.Contains(testedMethods, strings.ToLower(s.Method)) {
 			return "the Shadowsocks method " + s.Method
 		}
-		if s.TLS != nil || s.Transport != nil {
+		if t := s.Transport; t != nil && !slices.Contains([]string{"obfs-http", "obfs-tls", "shadowtls", "restls"}, t.Type) && t.Mux == "" || t == nil && s.TLS != nil {
 			return "Shadowsocks over another transport"
 		}
 	case config.WireGuardP:
 		if len(s.WireGuard.Peers) > 1 {
 			return "WireGuard with several servers"
+		}
+	case config.ShadowsocksR:
+		return "ShadowsocksR"
+	case config.HysteriaV1, config.NaiveProto, config.Trust:
+		if s.TLS == nil {
+			return s.Protocol + " without TLS"
 		}
 	}
 	if why := untestedTLS(s.TLS); why != "" {

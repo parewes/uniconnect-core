@@ -80,9 +80,15 @@ func (r *Result) clash(n *node) (s config.Server, err error) {
 	case "ss":
 		s.Protocol, s.Method = config.Shadowsocks, n.text("cipher")
 		if p := n.text("plugin"); p != "" {
-			return s, fmt.Errorf("the plugin %s is not in the new engine yet", p)
+			if err = plugin(p, n.sub("plugin-opts"), t.Fingerprint, &s); err != nil {
+				return
+			}
 		}
-		n.skip("plugin-opts", "udp-over-tcp-version")
+		if s.UDPOverTCP = n.yes("udp-over-tcp"); s.UDPOverTCP && n.whole("udp-over-tcp-version") != 2 {
+			return s, errors.New("UDP over TCP of version 1 is not in the new engine")
+		}
+		n.skip("udp-over-tcp-version")
+		return s, nil
 	case "socks5":
 		s.Protocol = config.SOCKS
 	case "http":
@@ -130,7 +136,14 @@ func (r *Result) clash(n *node) (s config.Server, err error) {
 		s.WireGuard, s.Address, s.Port = w, "", 0
 		return s, nil
 	default:
-		return s, fmt.Errorf("%s: %w", typ, errUnsupported)
+		known, needs, err := r.clashThird(n, typ, &s, t)
+		switch {
+		case !known:
+			return s, fmt.Errorf("%s: %w", typ, errUnsupported)
+		case needs:
+			s.TLS = t
+		}
+		return s, err
 	}
 	if secure {
 		s.TLS = t

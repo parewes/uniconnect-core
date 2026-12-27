@@ -9,18 +9,17 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/parewes/uniconnect-core/v2/uni"
+	"github.com/parewes/uniconnect-core/v2/uni/mux"
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 )
 
 // Config describes the way to one server.
 type Config struct {
-	Type    string // "" or "raw", "ws", "httpupgrade", "grpc", "http", "xhttp"
+	Type    string // "" or "raw", "ws", "httpupgrade", "grpc", "http", "xhttp", "obfs-http", "obfs-tls", "shadowtls", "restls"
 	Path    string // for ws a "?ed=2048" at the end turns early data on, as in links and subscriptions
 	Host    string
 	Headers map[string]string
@@ -35,6 +34,16 @@ type Config struct {
 	MultiMode   bool
 
 	XHTTP *XHTTP
+
+	// ws, httpupgrade: the plugins of Shadowsocks put one stream of a multiplexer inside: "v2ray" (v2ray-plugin) or "gost"
+	// (gost-plugin).
+	Mux string
+
+	// shadowtls, restls
+	Password string
+	Version  int    // shadowtls: 1, 2, 3
+	Script   string // restls
+	Hint     string // restls: "tls12" or "tls13", what the borrowed site speaks
 }
 
 const dialTimeout = 20 * time.Second
@@ -81,6 +90,25 @@ func New(cfg Config, via uni.Dialer, server uni.Target) (*Stream, error) {
 		s.dial = s.websocket
 	case "httpupgrade":
 		s.dial = s.httpUpgrade
+	case "obfs-http":
+		s.dial = s.over(func(_ context.Context, c net.Conn) (net.Conn, error) {
+			return &obfsHTTP{Conn: c, host: s.obfsHost(true)}, nil
+		})
+	case "obfs-tls":
+		s.dial = s.over(func(_ context.Context, c net.Conn) (net.Conn, error) {
+			return &obfsTLS{Conn: c, host: s.obfsHost(false)}, nil
+		})
+	case "shadowtls":
+		if err := s.checkShadowTLS(); err != nil {
+			return nil, err
+		}
+		s.dial = s.shadowTLS
+	case "restls":
+		r, err := s.restls()
+		if err != nil {
+			return nil, err
+		}
+		s.dial = s.over(r)
 	case "grpc":
 		g := newGRPC(s)
 		s.dial, s.close = g.dial, g.close
@@ -96,7 +124,61 @@ func New(cfg Config, via uni.Dialer, server uni.Target) (*Stream, error) {
 	default:
 		return nil, fmt.Errorf("unknown transport %q", cfg.Type)
 	}
+	switch cfg.Mux {
+	case "":
+	case "v2ray", "gost":
+		if cfg.Type != "ws" && cfg.Type != "httpupgrade" {
+			return nil, fmt.Errorf("the multiplexer %s goes inside of WebSocket", cfg.Mux)
+		}
+		below := s.dial
+		s.dial = func(ctx context.Context) (net.Conn, error) {
+			c, err := below(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if cfg.Mux == "v2ray" {
+				return mux.NewCool(c, uni.NewTarget("127.0.0.1", 0))
+			}
+			return gostMux(c)
+		}
+	default:
+		return nil, fmt.Errorf("unknown multiplexer %q", cfg.Mux)
+	}
 	return s, nil
+}
+
+// Pipe is a stream as a server for others to go through: whatever is dialed, the connection leads to the server itself.
+func Pipe(cfg Config, via uni.Dialer, server uni.Target) (uni.Outbound, error) {
+	s, err := New(cfg, via, server)
+	if err != nil {
+		return nil, err
+	}
+	return pipe{s}, nil
+}
+
+type pipe struct{ s *Stream }
+
+func (p pipe) DialTCP(ctx context.Context, _ uni.Target) (net.Conn, error) { return p.s.Dial(ctx) }
+func (p pipe) ListenUDP(context.Context, uni.Target) (uni.PacketConn, error) {
+	return nil, uni.ErrNoUDP
+}
+func (p pipe) Close() error { p.s.Close(); return nil }
+
+// over puts a layer directly on TCP: the TLS of the config, if any, belongs to the layer.
+func (s *Stream) over(layer func(context.Context, net.Conn) (net.Conn, error)) func(context.Context) (net.Conn, error) {
+	return func(ctx context.Context) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+		defer cancel()
+		c, err := s.via.DialTCP(ctx, s.server)
+		if err != nil {
+			return nil, err
+		}
+		out, err := layer(ctx, c)
+		if err != nil {
+			_ = c.Close()
+		}
+		return out, err
+	}
 }
 
 func (s *Stream) Dial(ctx context.Context) (net.Conn, error) { return s.dial(ctx) }
@@ -139,49 +221,22 @@ func (s *Stream) host() string {
 	return s.server.Name()
 }
 
+// obfsHost is the name simple-obfs shows.
+func (s *Stream) obfsHost(port bool) string {
+	name := s.cfg.Host
+	if name == "" {
+		name = s.server.Name()
+	}
+	if port && s.server.Port != 80 {
+		name = net.JoinHostPort(name, strconv.Itoa(int(s.server.Port)))
+	}
+	return name
+}
+
 func (s *Stream) headers(h http.Header) {
 	for k, v := range s.cfg.Headers {
 		h.Set(k, v)
 	}
-}
-
-// deadline adds a read deadline to a stream that has none (the body of an HTTP response). There is no way to interrupt
-// one read of such a stream, so when the time comes the whole connection is closed.
-type deadline struct {
-	mu      sync.Mutex
-	timer   *time.Timer
-	expired bool
-}
-
-func (d *deadline) set(t time.Time, stop func()) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.timer != nil {
-		d.timer.Stop()
-		d.timer = nil
-	}
-	if t.IsZero() || d.expired {
-		return
-	}
-	d.timer = time.AfterFunc(max(0, time.Until(t)), func() {
-		d.mu.Lock()
-		d.expired = true
-		d.mu.Unlock()
-		stop()
-	})
-}
-
-// wrap replaces the error of a read that the deadline has interrupted.
-func (d *deadline) wrap(err error) error {
-	if err == nil {
-		return nil
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.expired {
-		return os.ErrDeadlineExceeded
-	}
-	return err
 }
 
 // Range is a number or an interval to pick from: 5, "5" or "5-10".

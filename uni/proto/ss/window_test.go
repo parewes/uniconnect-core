@@ -17,7 +17,7 @@ func TestWindow(t *testing.T) {
 func TestPasswordKey(t *testing.T) {
 	// EVP_BytesToKey(MD5, no salt) of "test"
 	const want = "\x09\x8f\x6b\xcd\x46\x21\xd3\x73\xca\xde\x4e\x83\x26\x27\xb4\xf6"
-	if got := string(passwordKey("test", 16)); got != want {
+	if got := string(PasswordKey("test", 16)); got != want {
 		t.Errorf("%x", got)
 	}
 }

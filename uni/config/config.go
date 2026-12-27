@@ -41,11 +41,12 @@ type Server struct {
 	UUID       string `json:"uuid,omitempty"`
 	Username   string `json:"username,omitempty"`
 	Password   string `json:"password,omitempty"`
-	Method     string `json:"method,omitempty"`     // shadowsocks
-	Security   string `json:"security,omitempty"`   // vmess
-	Flow       string `json:"flow,omitempty"`       // vless
-	Encryption string `json:"encryption,omitempty"` // vless
-	PlainUDP   bool   `json:"plain_udp,omitempty"`  // vless, vmess: for servers without XUDP
+	Method     string `json:"method,omitempty"`       // shadowsocks
+	Security   string `json:"security,omitempty"`     // vmess
+	Flow       string `json:"flow,omitempty"`         // vless
+	Encryption string `json:"encryption,omitempty"`   // vless
+	PlainUDP   bool   `json:"plain_udp,omitempty"`    // vless, vmess: for servers without XUDP
+	UDPOverTCP bool   `json:"udp_over_tcp,omitempty"` // shadowsocks, naive: version 2 of sing-box
 
 	TLS       *TLS       `json:"tls,omitempty"`
 	Transport *Transport `json:"transport,omitempty"`
@@ -54,6 +55,15 @@ type Server struct {
 	TUIC      *TUIC      `json:"tuic,omitempty"`
 	AnyTLS    *AnyTLS    `json:"anytls,omitempty"`
 	WireGuard *WireGuard `json:"wireguard,omitempty"`
+
+	Hysteria1   *Hysteria1   `json:"hysteria,omitempty"`
+	SSH         *SSH         `json:"ssh,omitempty"`
+	Snell       *Snell       `json:"snell,omitempty"` // the password is the psk
+	SSR         *SSR         `json:"ssr,omitempty"`
+	Mieru       *Mieru       `json:"mieru,omitempty"`
+	Sudoku      *Sudoku      `json:"sudoku,omitempty"` // the password is the key
+	Naive       *Naive       `json:"naive,omitempty"`
+	TrustTunnel *TrustTunnel `json:"trusttunnel,omitempty"`
 
 	Unblock json.RawMessage `json:"unblock,omitempty"`
 }
@@ -69,6 +79,17 @@ const (
 	Tuic        = "tuic"
 	AnyTLSProto = "anytls"
 	WireGuardP  = "wireguard" // AmneziaWG too
+
+	HysteriaV1   = "hysteria"
+	SSHProto     = "ssh"
+	SnellProto   = "snell"
+	ShadowsocksR = "ssr"
+	MieruProto   = "mieru"
+	SudokuProto  = "sudoku"
+	NaiveProto   = "naive"
+	Trust        = "trusttunnel"
+	// Pipe is only a transport: whatever goes via it reaches the server behind it. ShadowTLS in front of Shadowsocks.
+	Pipe = "pipe"
 )
 
 type TLS struct {
@@ -88,7 +109,7 @@ type Reality struct {
 }
 
 type Transport struct {
-	Type            string            `json:"type"` // ws | httpupgrade | grpc | http | xhttp
+	Type            string            `json:"type"` // ws | httpupgrade | grpc | http | xhttp | obfs-http | obfs-tls | shadowtls | restls
 	Path            string            `json:"path,omitempty"`
 	Host            string            `json:"host,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty"`
@@ -98,6 +119,12 @@ type Transport struct {
 	MultiMode       bool              `json:"multi_mode,omitempty"`
 	XHTTP           *stream.XHTTP     `json:"xhttp,omitempty"`
 	Download        *Download         `json:"download,omitempty"` // xhttp: another way for the downlink
+
+	Mux      string `json:"mux,omitempty"`      // ws: v2ray | gost, for the plugins of Shadowsocks
+	Password string `json:"password,omitempty"` // shadowtls, restls
+	Version  int    `json:"version,omitempty"`  // shadowtls
+	Script   string `json:"script,omitempty"`   // restls
+	Hint     string `json:"hint,omitempty"`     // restls: tls12 | tls13
 }
 
 type Download struct {
@@ -118,6 +145,65 @@ type Hysteria2 struct {
 	Up           uint64   `json:"up,omitempty"` // bytes per second
 	Down         uint64   `json:"down,omitempty"`
 	BBRProfile   string   `json:"bbr_profile,omitempty"`
+}
+
+type Hysteria1 struct {
+	Auth   string   `json:"auth,omitempty"` // base64, instead of the password
+	Ports  []string `json:"ports,omitempty"`
+	HopMin int      `json:"hop_min,omitempty"` // seconds
+	HopMax int      `json:"hop_max,omitempty"`
+	Up     uint64   `json:"up"` // bytes per second
+	Down   uint64   `json:"down"`
+	Obfs   string   `json:"obfs,omitempty"`   // a password
+	WeChat bool     `json:"wechat,omitempty"` // looks like a video call
+}
+
+type SSH struct {
+	PrivateKey    string   `json:"private_key,omitempty"` // PEM
+	Passphrase    string   `json:"passphrase,omitempty"`
+	HostKeys      []string `json:"host_keys,omitempty"` // "ssh-ed25519 AAAA…"
+	ClientVersion string   `json:"client_version,omitempty"`
+}
+
+type Snell struct {
+	Version int    `json:"version,omitempty"` // 1…6, 4 by default
+	Mode    string `json:"mode,omitempty"`    // of version 6
+	Reuse   bool   `json:"reuse,omitempty"`
+}
+
+type SSR struct {
+	Protocol      string `json:"protocol,omitempty"`
+	ProtocolParam string `json:"protocol_param,omitempty"`
+	Obfs          string `json:"obfs,omitempty"`
+	ObfsParam     string `json:"obfs_param,omitempty"`
+}
+
+type Mieru struct {
+	Ports        string `json:"ports,omitempty"` // "2000-3000"
+	UDP          bool   `json:"udp,omitempty"`   // the server listens to UDP
+	Multiplexing string `json:"multiplexing,omitempty"`
+	Handshake    string `json:"handshake,omitempty"`
+	Pattern      string `json:"traffic_pattern,omitempty"`
+}
+
+type Sudoku struct {
+	TableType  string   `json:"table_type,omitempty"`
+	Tables     []string `json:"tables,omitempty"`
+	PaddingMin *int     `json:"padding_min,omitempty"` // percent, 10 by default
+	PaddingMax *int     `json:"padding_max,omitempty"` // 30
+	Packed     bool     `json:"packed,omitempty"`
+	NoMask     bool     `json:"no_mask,omitempty"` // no false HTTP request in front
+	PathRoot   string   `json:"path_root,omitempty"`
+}
+
+type Naive struct {
+	QUIC    bool              `json:"quic,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+type TrustTunnel struct {
+	QUIC       bool   `json:"quic,omitempty"`
+	BBRProfile string `json:"bbr_profile,omitempty"`
 }
 
 type TUIC struct {
@@ -223,6 +309,7 @@ func streamOf(t *TLS, tr *Transport) (s stream.Config, err error) {
 	s.Type, s.Path, s.Host, s.Headers = tr.Type, tr.Path, tr.Host, tr.Headers
 	s.EarlyData, s.EarlyDataHeader = tr.EarlyData, tr.EarlyDataHeader
 	s.ServiceName, s.MultiMode = tr.ServiceName, tr.MultiMode
+	s.Mux, s.Password, s.Version, s.Script, s.Hint = tr.Mux, tr.Password, tr.Version, tr.Script, tr.Hint
 	if tr.XHTTP != nil {
 		x := *tr.XHTTP
 		s.XHTTP = &x
@@ -248,7 +335,7 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	if len(s.Unblock) > 0 {
 		return nil, errors.New("unblock is not moved to the new engine yet")
 	}
-	if s.Protocol != WireGuardP && (s.Address == "" || s.Port == 0) {
+	if s.Protocol != WireGuardP && (s.Address == "" || s.Port == 0 && (s.Mieru == nil || s.Mieru.Ports == "")) {
 		return nil, errors.New("no address or port")
 	}
 	to := uni.NewTarget(s.Address, s.Port)
@@ -263,7 +350,7 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	}
 	if s.Transport != nil {
 		switch s.Protocol {
-		case VLESS, VMess, Trojan, Shadowsocks, AnyTLSProto:
+		case VLESS, VMess, Trojan, Shadowsocks, AnyTLSProto, SnellProto, Pipe:
 		default:
 			return nil, fmt.Errorf("%s has no transports", s.Protocol)
 		}
@@ -276,7 +363,11 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	case Trojan:
 		return trojan.New(trojan.Config{Server: to, Password: s.Password, Stream: st}, via)
 	case Shadowsocks:
-		return ss.New(ss.Config{Server: to, Method: s.Method, Password: s.Password, Stream: st}, via)
+		o, err := ss.New(ss.Config{Server: to, Method: s.Method, Password: s.Password, Stream: st}, via)
+		if err == nil && s.UDPOverTCP {
+			o = overTCP{o}
+		}
+		return o, err
 	case SOCKS:
 		return proxy.NewSOCKS5(proxy.Config{Server: to, Username: s.Username, Password: s.Password, TLS: st.TLS}, via)
 	case HTTP:
@@ -318,6 +409,9 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 			c.Peers = append(c.Peers, peer)
 		}
 		return wg.New(c, via)
+	}
+	if o, err := s.third(to, st, over, via, env); o != nil || err != nil {
+		return o, err
 	}
 	return nil, fmt.Errorf("unknown protocol %q", s.Protocol)
 }

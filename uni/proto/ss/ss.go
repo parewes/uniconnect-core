@@ -87,7 +87,7 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 		}
 		s.method = m
 		if !m.v22 {
-			s.key = passwordKey(c.Password, m.key)
+			s.key = PasswordKey(c.Password, m.key)
 		} else {
 			for _, part := range strings.Split(c.Password, ":") {
 				k, err := base64.StdEncoding.DecodeString(part)
@@ -110,8 +110,8 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 	return s, nil
 }
 
-// passwordKey is EVP_BytesToKey of OpenSSL with MD5, as the protocol prescribes.
-func passwordKey(password string, size int) []byte {
+// PasswordKey is EVP_BytesToKey of OpenSSL with MD5, as the protocol prescribes.
+func PasswordKey(password string, size int) []byte {
 	var key, prev []byte
 	for len(key) < size {
 		sum := md5.Sum(append(prev, password...))

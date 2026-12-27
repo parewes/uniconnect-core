@@ -155,7 +155,7 @@ func TestClash(t *testing.T) {
 	  {"name": "b", "type": "hysteria2", "server": "h", "port": 443, "password": "p", "up": "30 Mbps", "down": "10 MBps", "ports": "1000-2000,3000", "hop-interval": "10-20", "sni": "s", "skip-cert-verify": true},
 	  {"name": "c", "type": "tuic", "server": "h", "port": 443, "uuid": "` + id + `", "password": "p", "congestion-controller": "bbr", "reduce-rtt": true, "dialer-proxy": "a"},
 	  {"name": "d", "type": "ss", "server": "h", "port": 443, "cipher": "aes-128-gcm", "password": "p"},
-	  {"name": "e", "type": "ssr", "server": "h", "port": 443}
+	  {"name": "e", "type": "openvpn", "server": "h", "port": 443}
 	]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestClash(t *testing.T) {
 	if s := find(t, r, "c"); s.Via != "a" || !s.TUIC.EarlyData {
 		t.Errorf("c: %+v", s)
 	}
-	if len(r.Servers) != 4 || !warned(r, "e: ssr") {
+	if len(r.Servers) != 4 || !warned(r, "e: openvpn") {
 		t.Errorf("warnings: %q", r.Warnings)
 	}
 }
@@ -233,5 +233,57 @@ func TestCircle(t *testing.T) {
 	}
 	if _, err := set.Outbound("a"); err == nil || !strings.Contains(err.Error(), "circle") {
 		t.Error(err)
+	}
+}
+
+func TestThirdLinks(t *testing.T) {
+	url64 := base64.RawURLEncoding.EncodeToString
+	r := Links(strings.Join([]string{
+		"ssr://" + url64([]byte("h.example.com:8388:auth_aes128_md5:aes-256-cfb:tls1.2_ticket_auth:"+url64([]byte("pa:ss"))+"/?obfsparam="+url64([]byte("cdn.example.com"))+"&protoparam="+url64([]byte("12:key"))+"&remarks="+url64([]byte("Имя")))),
+		"ss://" + url64([]byte("aes-256-gcm:pass")) + "@h:8388/?plugin=v2ray-plugin%3Btls%3Bhost%3Dcdn.example.com%3Bpath%3D%2Fws%3Bmux%3D0#V",
+		"hysteria://h:443?auth=pw&upmbps=20&downmbps=100&obfs=xplus&obfsParam=o&peer=s&insecure=1",
+		"ssh://u:p@h",
+		"mierus://u:p@h?port=2000-2010&protocol=UDP&multiplexing=MULTIPLEXING_LOW",
+		"naive+https://u:p@h",
+		"snell://a-long-enough-psk@h:1?version=6",
+		"trusttunnel://u:p@h:443?sni=s&quic=1",
+	}, "\n"))
+	builds(t, r)
+	if len(r.Servers) != 8 || len(r.Warnings) > 0 {
+		t.Fatalf("%d servers, warnings %q", len(r.Servers), r.Warnings)
+	}
+	if s := r.Servers[0]; s.Name != "Имя" || s.Address != "h.example.com" || s.Port != 8388 || s.Password != "pa:ss" || s.Method != "aes-256-cfb" ||
+		*s.SSR != (config.SSR{Protocol: "auth_aes128_md5", ProtocolParam: "12:key", Obfs: "tls1.2_ticket_auth", ObfsParam: "cdn.example.com"}) {
+		t.Errorf("0: %+v %+v", s, s.SSR)
+	}
+	if s := r.Servers[1]; s.Transport.Type != "ws" || s.Transport.Mux != "" || s.Transport.Path != "/ws" || s.TLS == nil || s.TLS.ServerName != "cdn.example.com" {
+		t.Errorf("1: %+v %+v", s, s.Transport)
+	}
+	if h := r.Servers[2].Hysteria1; h.Up != 20*125000 || h.Obfs != "o" || r.Servers[2].TLS.ServerName != "s" {
+		t.Errorf("2: %+v", h)
+	}
+	if s := r.Servers[3]; s.Port != 22 || s.Username != "u" {
+		t.Errorf("3: %+v", s)
+	}
+	if m := r.Servers[4].Mieru; m.Ports != "2000-2010" || !m.UDP {
+		t.Errorf("4: %+v", m)
+	}
+	if s := r.Servers[5]; s.Port != 443 || s.TLS == nil {
+		t.Errorf("5: %+v", s)
+	}
+}
+
+func TestPluginOptions(t *testing.T) {
+	for _, c := range []struct {
+		name, options string
+		want          map[string]any
+	}{
+		{"obfs-local", "obfs=tls;obfs-host=a.example", map[string]any{"mode": "tls", "host": "a.example"}},
+		{"obfs-local", "", map[string]any{"mode": "http"}},
+		{"v2ray-plugin", `tls;path=/a\;b\=c;mux=0;host=h`, map[string]any{"tls": "true", "path": "/a;b=c", "mux": false, "host": "h"}},
+	} {
+		if got := sip003(c.name, c.options); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s %q: %v", c.name, c.options, got)
+		}
 	}
 }

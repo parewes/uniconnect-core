@@ -18,6 +18,7 @@ import (
 
 	"github.com/parewes/uniconnect-core/v2/uni/browser"
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
+	"github.com/parewes/uniconnect-core/v2/uni/wire"
 )
 
 // duplex is one HTTP request used as a connection: its body goes up, the body of the response comes down.
@@ -26,8 +27,9 @@ type duplex struct {
 	cancel context.CancelFunc
 	ready  chan struct{} // closed when body or err is set
 	body   io.ReadCloser
+	header http.Header // of the response
 	err    error
-	dl     deadline
+	dl     wire.Limit
 	addr   net.Conn // for LocalAddr and RemoteAddr; may be nil
 }
 
@@ -60,7 +62,7 @@ func open(rt http.RoundTripper, method, link string, upload bool, fill func(*htt
 			}
 			cancel()
 		} else {
-			d.body = resp.Body
+			d.body, d.header = resp.Body, resp.Header
 		}
 		close(d.ready)
 	}()
@@ -70,10 +72,10 @@ func open(rt http.RoundTripper, method, link string, upload bool, fill func(*htt
 func (d *duplex) Read(p []byte) (int, error) {
 	<-d.ready
 	if d.err != nil {
-		return 0, d.dl.wrap(d.err)
+		return 0, d.dl.Wrap(d.err)
 	}
 	n, err := d.body.Read(p)
-	return n, d.dl.wrap(err)
+	return n, d.dl.Wrap(err)
 }
 
 func (d *duplex) Write(p []byte) (int, error) {
@@ -84,7 +86,7 @@ func (d *duplex) Write(p []byte) (int, error) {
 }
 
 func (d *duplex) Close() error {
-	d.dl.set(time.Time{}, nil)
+	d.dl.Set(time.Time{}, nil)
 	if d.up != nil {
 		_ = d.up.Close()
 	}
@@ -99,7 +101,7 @@ func (d *duplex) Close() error {
 	return nil
 }
 
-func (d *duplex) SetReadDeadline(t time.Time) error { d.dl.set(t, d.cancel); return nil }
+func (d *duplex) SetReadDeadline(t time.Time) error { d.dl.Set(t, d.cancel); return nil }
 
 // The body is handed over to the HTTP library, which has no write deadline.
 func (d *duplex) SetWriteDeadline(time.Time) error { return nil }

@@ -59,10 +59,30 @@ func (s *Sockets) New() (uni.PacketConn, error) {
 	for s.open[s.next&s.Mask] != nil {
 		s.next++
 	}
-	u := &udpSocket{Queue: wire.NewQueue(queueSize), s: s, id: s.next & s.Mask}
 	s.next++
+	return s.add(s.next - 1), nil
+}
+
+func (s *Sockets) add(id uint32) *udpSocket {
+	u := &udpSocket{Queue: wire.NewQueue(queueSize), s: s, id: id & s.Mask}
 	s.open[u.id] = u
-	return u, nil
+	return u
+}
+
+// Named is a socket with the number the server has given it.
+func (s *Sockets) Named(id uint32) (uni.PacketConn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	if s.open == nil {
+		s.open = map[uint32]*udpSocket{}
+	}
+	if s.open[id&s.Mask] != nil {
+		return nil, errors.New("the server has given two sockets one number")
+	}
+	return s.add(id), nil
 }
 
 // Got hands a fragment from the server to its socket.

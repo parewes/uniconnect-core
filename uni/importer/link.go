@@ -48,6 +48,8 @@ func (r *Result) link(raw, id string) (s config.Server, err error) {
 		}
 	case "hysteria2", "hy2":
 		raw = firstPort(raw)
+	case "ssr":
+		return linkSSR(body)
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -78,8 +80,13 @@ func (r *Result) link(raw, id string) (s config.Server, err error) {
 		err = linkStream(&s, q, scheme == "trojan" || scheme == "anytls")
 	case "ss":
 		s.Protocol, s.Method, s.Password = config.Shadowsocks, user, password
-		if q.Get("plugin") != "" {
-			return s, errors.New("plugins are not in the new engine yet")
+		if p := q.Get("plugin"); p != "" {
+			name, options, _ := strings.Cut(p, ";")
+			o := newNode(sip003(name, options), "plugin "+id, r)
+			if err = plugin(name, o, "", &s); err != nil {
+				return
+			}
+			o.unread()
 		}
 	case "socks", "socks5":
 		s.Protocol, s.Username, s.Password = config.SOCKS, user, password
@@ -124,9 +131,12 @@ func (r *Result) link(raw, id string) (s config.Server, err error) {
 		s.WireGuard, s.Address, s.Port = w, "", 0
 		return s, nil
 	default:
-		return s, fmt.Errorf("%s: %w", scheme, errUnsupported)
+		var known bool
+		if known, err = linkThird(scheme, u, q, &s); !known {
+			return s, fmt.Errorf("%s: %w", scheme, errUnsupported)
+		}
 	}
-	if err == nil && (s.Address == "" || s.Port == 0) {
+	if err == nil && (s.Address == "" || s.Port == 0 && (s.Mieru == nil || s.Mieru.Ports == "")) {
 		err = errors.New("no address or port")
 	}
 	return
