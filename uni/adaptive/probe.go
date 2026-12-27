@@ -86,7 +86,13 @@ func (p *Prober) Try(ctx context.Context, part, link string, test func(network s
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	good := false
+	defer func() {
+		if x, ok := c.(interface{ SetLinger(int) error }); ok && !good {
+			_ = x.SetLinger(0) // at once: otherwise the system goes on sending what does not get through
+		}
+		_ = c.Close()
+	}()
 	local := localPort(c)
 	if local == 0 {
 		return errors.New("the connection has no local port")
@@ -116,6 +122,7 @@ func (p *Prober) Try(ctx context.Context, part, link string, test func(network s
 	if n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, enough)); err != nil && n < enough {
 		return fmt.Errorf("it stops after %d bytes: %w", n, err)
 	}
+	good = true
 	return nil
 }
 

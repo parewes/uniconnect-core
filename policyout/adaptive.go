@@ -43,16 +43,7 @@ type AdaptiveOptions struct {
 	State string `json:"state,omitempty"`
 }
 
-// adaptiveKnown are the services with links to check. The links are what a program of the service opens first.
-var adaptiveKnown = map[string]adaptive.Service{
-	"discord": {Probes: []string{"https://discord.com/", "https://gateway.discord.gg/", "https://cdn.discordapp.com/"}, Quic: true, Voice: true},
-	"roblox":  {Probes: []string{"https://www.roblox.com/", "https://setup.rbxcdn.com/"}},
-	"spotify": {Probes: []string{"https://open.spotify.com/", "https://i.scdn.co/"}},
-}
-
-// adaptiveControl opens everywhere: if it does not, there is no internet. "probes" may have others under this name.
-var adaptiveControl = []string{"https://www.microsoft.com/", "https://ya.ru/"}
-
+// control in "probes" are sites to check whether there is internet, instead of adaptive.Control.
 const control = "control"
 
 // untouchable says why a service of the catalog must not be here.
@@ -109,7 +100,7 @@ func newSelection(o AdaptiveOptions, cfg route.Config, catalog route.Catalog, se
 		if at != route.Direct {
 			return nil, fail(fmt.Sprintf("it goes to %q; it is for what goes \"direct\"", at))
 		}
-		x, known := adaptiveKnown[id]
+		x, known := adaptive.Known[id]
 		x.ID = id
 		if links := o.Probes[id]; len(links) > 0 {
 			x.Probes = links
@@ -232,7 +223,7 @@ func (g *Guard) start(h *Outbound) error {
 		state = filemanager.BasePath(h.ctx, o.State)
 	}
 	prober := &adaptive.Prober{Direct: probeDialer{g}, Lookup: g.lookup, RootCAs: adapter.RootPoolFromContext(h.ctx)}
-	open := adaptiveControl
+	open := adaptive.Control
 	if links := o.Probes[control]; len(links) > 0 {
 		open = links
 	}

@@ -127,7 +127,7 @@ uniconnect-core explain -c config.json --domain claude.ai --app "C:\Program File
 "adaptive": {
   "services": ["discord", "forum"],
   "probes": { "forum": ["https://forum.example/"] },   // ссылки, которые должны открываться; у discord, roblox и spotify они свои
-  "driver": "zapret/bin",                              // Windows: папка с WinDivert.dll и WinDivert64.sys версии 2.2.2
+  "driver": "windivert",                               // Windows: папка с WinDivert.dll и WinDivert64.sys
   "state": "adaptive.json"                             // где помнить, что в какой сети помогло
 }
 ```
@@ -156,7 +156,12 @@ uniconnect-core explain -c config.json --domain claude.ai --app "C:\Program File
 * списки стран и «все заблокированные».
 
 **Нужны права:** администратор в Windows, root в Linux и OpenWrt. Без прав или драйвера ядро работает как обычно, а причина видна в
-журнале и в ответе на команду `adaptive`. Драйвер загружается, только если контрольные суммы обоих файлов совпали с WinDivert 2.2.2.
+журнале и в ответе на команду `adaptive`.
+
+**Драйвер.** Нужны два файла из папки `x64` архива `WinDivert-2.2.2-A.zip` автора (https://github.com/basil00/WinDivert/releases). Ядро
+сверяет их контрольные суммы и чужие не загружает. `WinDivert64.sys` из сборок zapret и Flowseal — тот же самый файл, а их `WinDivert.dll`
+собрана иначе, поэтому её нужно взять из архива автора.
+
 Не включайте одновременно с Zapret из Desktop: оба будут менять одни и те же пакеты.
 
 **Команды.** `uniconnect-core adapt -c config.json` ищет способ для каждого сервиса и печатает результат. Работающему ядру в stdin:

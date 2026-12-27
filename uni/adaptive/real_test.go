@@ -510,13 +510,13 @@ func TestOutside(t *testing.T) {
 	go func() { defer close(done); _ = e.Run(w) }()
 	defer func() { _ = w.Close(); <-done }()
 	p := &Prober{Direct: &uni.Direct{}}
-	try := func(site string, how *Strategy) error {
+	try := func(link string, how *Strategy) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		ctx, stop := context.WithCancelCause(ctx)
 		defer stop(nil)
 		var port uint16
-		err := p.Try(ctx, Web, "https://"+site+"/", func(n string, local uint16) {
+		err := p.Try(ctx, Web, link, func(n string, local uint16) {
 			port = local
 			e.test(n, local, "svc", how, func() { stop(errUnfit) })
 		})
@@ -526,29 +526,22 @@ func TestOutside(t *testing.T) {
 		}
 		return err
 	}
+	links := slices.Clone(Control) // everything that comes with the core
+	for _, s := range Known {
+		links = append(links, s.Probes...)
+	}
+	links = append(links, "https://github.com/", "https://www.wikipedia.org/")
+	slices.Sort(links)
 	var sites []string
-	for _, site := range []string{"www.microsoft.com", "discord.com", "www.google.com", "github.com", "www.wikipedia.org", "www.roblox.com"} {
-		if err := try(site, nil); err != nil {
-			t.Logf("REAL %s does not open from here at all: %v", site, err)
+	for _, link := range links {
+		if err := try(link, nil); err != nil {
+			t.Errorf("%s does not open without any tricks: %v", link, err)
 			continue
 		}
-		sites = append(sites, site)
+		sites = append(sites, link)
 	}
-	parts := []Strategy{
-		{ID: "split 2", Cut: &Cut{Kind: cutSplit, At: []string{"2"}}},
-		{ID: "split 2 again", Cut: &Cut{Kind: cutSplit, At: []string{"2"}}},
-		{ID: "split 100", Cut: &Cut{Kind: cutSplit, At: []string{"100"}}},
-		{ID: "split 100 id 0", Cut: &Cut{Kind: cutSplit, At: []string{"100"}, ZeroID: true}},
-		{ID: "split 700", Cut: &Cut{Kind: cutSplit, At: []string{"700"}}},
-		{ID: "disorder 100", Cut: &Cut{Kind: cutDisorder, At: []string{"100"}}},
-		{ID: "overlap id 0", Cut: &Cut{Kind: cutSplit, At: []string{"1"}, Overlap: 681, Host: decoyHost, ZeroID: true}},
-		{ID: "overlap at 2", Cut: &Cut{Kind: cutSplit, At: []string{"2"}, Overlap: 652, Host: decoyHost}},
-		{ID: "one old fake", Fakes: []Fake{{Host: decoyHost, Repeat: 1, Fool: old}}},
-		{ID: "one old empty", Fakes: []Fake{{Repeat: 1, Fool: old}}},
-		{ID: "fake, only seq", Fakes: []Fake{{Host: decoyHost, Repeat: 1, Fool: Fool{Seq: 10000}}}},
-		{ID: "fake, only ack", Fakes: []Fake{{Host: decoyHost, Repeat: 1, Fool: Fool{Seq: 10000, Ack: 1}}}},
-	}
-	for _, s := range append(slices.Clone(tcpStrategies), parts...) {
+	t.Logf("REAL without tricks: %d of %d", len(sites), len(links))
+	for _, s := range tcpStrategies {
 		var mu sync.Mutex
 		var good, bad []string
 		var wg sync.WaitGroup
@@ -575,6 +568,9 @@ func TestOutside(t *testing.T) {
 			t.Logf("REAL %-15s does not suit", s.ID)
 			continue
 		}
-		t.Logf("REAL %-15s opens %d of %d, spoils %v", s.ID, len(good), len(sites), bad)
+		t.Logf("REAL %-14s opens %d of %d", s.ID, len(good), len(sites))
+		if len(bad) > 1 { // one may be the network
+			t.Errorf("%s spoils %v", s.ID, bad)
+		}
 	}
 }
