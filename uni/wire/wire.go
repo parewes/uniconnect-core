@@ -23,7 +23,9 @@ type Kind struct{ v4, domain, v6 byte }
 
 var (
 	V2Ray = Kind{1, 2, 3} // VLESS, VMess, mux.cool
-	Socks = Kind{1, 3, 4} // SOCKS5, Shadowsocks, Trojan
+	Socks = Kind{1, 3, 4} // SOCKS5, Shadowsocks, Trojan, AnyTLS
+	TUIC  = Kind{1, 0, 2}
+	UoT   = Kind{0, 2, 1} // packets of UDP over TCP
 )
 
 func appendHost(b []byte, k Kind, t uni.Target) ([]byte, error) {

@@ -83,8 +83,16 @@ type PacketConn interface {
 	Close() error
 }
 
+// Socket is implemented by a PacketConn that is a real socket of this machine. Libraries that can do more with one (send
+// many packets in a call) take it from here, together with the address of the peer.
+type Socket interface {
+	Socket(peer Target) (net.PacketConn, net.Addr, error)
+}
+
 // ErrNoUDP is returned by outbounds that carry only TCP.
 var ErrNoUDP = errors.New("this outbound does not carry UDP")
+
+const udpBuffer = 7 << 20
 
 // Direct dials from this machine. Control hooks and the resolver of the host program go into the fields.
 type Direct struct {
@@ -102,6 +110,10 @@ func (d *Direct) ListenUDP(ctx context.Context, _ Target) (PacketConn, error) {
 	pc, err := d.Listen.ListenPacket(ctx, "udp", ":0")
 	if err != nil {
 		return nil, err
+	}
+	if u, ok := pc.(*net.UDPConn); ok { // the default is small: fast QUIC and WireGuard lose packets in it
+		_ = u.SetReadBuffer(udpBuffer)
+		_ = u.SetWriteBuffer(udpBuffer)
 	}
 	return &directPacket{PacketConn: pc, lookup: d.lookup}, nil
 }
@@ -144,14 +156,15 @@ func (c *directPacket) ReadFrom(p []byte) (int, Target, error) {
 	return n, t, err
 }
 
-func (c *directPacket) WriteTo(p []byte, to Target) (int, error) {
+// address resolves a name once per socket. It is called by the writer only.
+func (c *directPacket) address(to Target) (*net.UDPAddr, error) {
 	ip := to.IP
 	if to.IsDomain() {
 		var ok bool
 		if ip, ok = c.names[to.Host]; !ok {
 			var err error
 			if ip, err = c.lookup(to.Host); err != nil {
-				return 0, err
+				return nil, err
 			}
 			if c.names == nil {
 				c.names = map[string]netip.Addr{}
@@ -159,5 +172,18 @@ func (c *directPacket) WriteTo(p []byte, to Target) (int, error) {
 			c.names[to.Host] = ip
 		}
 	}
-	return c.PacketConn.WriteTo(p, net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, to.Port)))
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, to.Port)), nil
+}
+
+func (c *directPacket) WriteTo(p []byte, to Target) (int, error) {
+	addr, err := c.address(to)
+	if err != nil {
+		return 0, err
+	}
+	return c.PacketConn.WriteTo(p, addr)
+}
+
+func (c *directPacket) Socket(peer Target) (net.PacketConn, net.Addr, error) {
+	addr, err := c.address(peer)
+	return c.PacketConn, addr, err
 }
