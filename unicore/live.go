@@ -24,6 +24,8 @@ import (
 	"github.com/sagernet/sing-box/log"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
+
+	"github.com/parewes/uniconnect-core/v2/policyout"
 )
 
 // live — то, что переживает смену правил.
@@ -37,11 +39,18 @@ type live struct {
 	inbound  adapter.InboundManager
 	dnsTr    adapter.DNSTransportManager
 	http     adapter.HTTPClientManager
+
+	policy   atomic.Bool                 // конфиг версии 3: куда идёт соединение, решает policyout
+	trackers []adapter.ConnectionTracker // учёт соединений; список готов до запуска
 }
+
+// Trackers — учёт соединений для policyout: маршрутизатор sing-box при конфиге версии 3 не знает, куда они ушли.
+func (l *live) Trackers() []adapter.ConnectionTracker { return l.trackers }
 
 func newLive() *live {
 	l := &live{}
 	l.current.live = l
+	l.router.live = l
 	return l
 }
 
@@ -135,6 +144,7 @@ func liveContext(ctx context.Context, l *live) context.Context {
 	service.MustRegister[adapter.OutboundRegistry](ctx, &outboundRegistry{service.FromContext[adapter.OutboundRegistry](ctx), l})
 	service.MustRegister[adapter.EndpointRegistry](ctx, &endpointRegistry{service.FromContext[adapter.EndpointRegistry](ctx), l})
 	service.MustRegister[adapter.DNSTransportRegistry](ctx, &transportRegistry{service.FromContext[adapter.DNSTransportRegistry](ctx)})
+	service.MustRegister[policyout.Trackers](ctx, l)
 	return service.ContextWithRegistry(ctx, &registry{Registry: reg, live: l})
 }
 
@@ -324,7 +334,10 @@ func (r *transportRegistry) CreateDNSTransport(ctx context.Context, logger log.C
 
 type routerRef struct{ adapter.Router }
 
-type liveRouter struct{ cur atomic.Pointer[routerRef] }
+type liveRouter struct {
+	cur  atomic.Pointer[routerRef]
+	live *live
+}
 
 var _ adapter.Router = (*liveRouter)(nil)
 
@@ -359,13 +372,20 @@ func (r *liveRouter) HijackDNSPacket(ctx context.Context, payload []byte, writer
 	r.get().HijackDNSPacket(ctx, payload, writer, metadata)
 }
 
-func (r *liveRouter) RuleSet(tag string) (adapter.RuleSet, bool)      { return r.get().RuleSet(tag) }
-func (r *liveRouter) Rules() []adapter.Rule                           { return r.get().Rules() }
-func (r *liveRouter) NeedFindProcess() bool                           { return r.get().NeedFindProcess() }
-func (r *liveRouter) NeedFindNeighbor() bool                          { return r.get().NeedFindNeighbor() }
-func (r *liveRouter) NeighborResolver() adapter.NeighborResolver      { return r.get().NeighborResolver() }
-func (r *liveRouter) AppendTracker(tracker adapter.ConnectionTracker) { r.get().AppendTracker(tracker) }
-func (r *liveRouter) ResetNetwork()                                   { r.get().ResetNetwork() }
+func (r *liveRouter) RuleSet(tag string) (adapter.RuleSet, bool) { return r.get().RuleSet(tag) }
+func (r *liveRouter) Rules() []adapter.Rule                      { return r.get().Rules() }
+func (r *liveRouter) NeedFindProcess() bool                      { return r.get().NeedFindProcess() }
+func (r *liveRouter) NeedFindNeighbor() bool                     { return r.get().NeedFindNeighbor() }
+func (r *liveRouter) NeighborResolver() adapter.NeighborResolver { return r.get().NeighborResolver() }
+func (r *liveRouter) ResetNetwork()                              { r.get().ResetNetwork() }
+
+// AppendTracker вызывает только box.New, до запуска.
+func (r *liveRouter) AppendTracker(tracker adapter.ConnectionTracker) {
+	r.live.trackers = append(r.live.trackers, tracker)
+	if !r.live.policy.Load() {
+		r.get().AppendTracker(tracker)
+	}
+}
 
 // ---------- DNS ----------
 

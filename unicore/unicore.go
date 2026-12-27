@@ -30,6 +30,7 @@ import (
 	"github.com/parewes/uniconnect-core/v2/balanceout"
 	"github.com/parewes/uniconnect-core/v2/clashout"
 	"github.com/parewes/uniconnect-core/v2/dnsttout"
+	"github.com/parewes/uniconnect-core/v2/policyout"
 	"github.com/parewes/uniconnect-core/v2/unblock"
 	"github.com/parewes/uniconnect-core/v2/uniout"
 	"github.com/parewes/uniconnect-core/v2/xrayout"
@@ -40,7 +41,8 @@ var CoreVersion = "dev"
 
 // Options describe one core instance.
 type Options struct {
-	// Config is a sing-box JSON config; outbounds may also use the types "xray", "clash" and "dnstt".
+	// Config is a sing-box JSON config; outbounds may also use the types "xray", "clash" and "dnstt". With "version": 3 it is
+	// a config of UniConnect itself: servers, services, rules and DNS profiles, see docs/FORMAT3.md.
 	Config []byte
 	// Directory is the base directory for relative paths (cache file, rule sets). Empty: current directory.
 	Directory string
@@ -73,10 +75,14 @@ func coreContext(parent context.Context, oldEngines bool) (context.Context, *uni
 	clashout.Register(outbounds)
 	dnsttout.Register(outbounds)
 	unblock.RegisterOutbound(outbounds) // «Разблокировать сервер»: детур, который перекраивает первые пакеты
+	uniout.RegisterNative(outbounds)    // серверы формата UniConnect
+	policyout.Register(outbounds)       // правила и DNS конфига версии 3
 	balanceout.Register(outbounds)      // группа «balance»: все участники вместе, упавший выпадает
 	engines := uniout.NewRegistry(outbounds, oldEngines)
+	transports := include.DNSTransportRegistry()
+	policyout.RegisterTransport(transports)
 	return box.Context(parent, include.InboundRegistry(), engines, include.EndpointRegistry(),
-		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry()), engines
+		transports, include.ServiceRegistry(), include.CertificateProviderRegistry()), engines
 }
 
 func parse(ctx context.Context, content []byte) (option.Options, error) {
@@ -114,6 +120,7 @@ func New(o Options) (*Instance, error) {
 		return nil, err
 	}
 	l := newLive()
+	l.policy.Store(p.policy)
 	runCtx, cancel := context.WithCancel(liveContext(ctx, l))
 	instance, err := box.New(box.Options{Context: runCtx, Options: p.options})
 	if err != nil {
@@ -184,11 +191,11 @@ func (i *Instance) Engines() []ServerEngine {
 	v := i.reload.live.view.Load()
 	add := func(o adapter.Outbound) {
 		e := ServerEngine{Tag: o.Tag(), Type: o.Type(), Engine: "sing-box"}
-		if _, group := o.(adapter.OutboundGroup); group || e.Type == C.TypeDirect || e.Type == C.TypeBlock {
+		if _, group := o.(adapter.OutboundGroup); group || e.Type == C.TypeDirect || e.Type == C.TypeBlock || e.Type == policyout.Type {
 			return
 		}
-		if _, ours := o.(*uniout.Outbound); ours {
-			e.Engine = "uniconnect"
+		if x, ours := o.(*uniout.Outbound); ours {
+			e.Engine, e.Why = "uniconnect", x.Note()
 		} else {
 			switch e.Type {
 			case xrayout.Type:

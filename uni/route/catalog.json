@@ -1,0 +1,931 @@
+[
+ {
+  "id": "ai",
+  "name": "Нейросети",
+  "icon": "🤖",
+  "items": [
+   {
+    "id": "ai-all",
+    "name": "Все нейросети",
+    "icon": "✨",
+    "match": [
+     "domain:openai.com",
+     "domain:chatgpt.com",
+     "domain:chat.com",
+     "domain:oaistatic.com",
+     "domain:oaiusercontent.com",
+     "domain:sora.com",
+     "domain:openai.org",
+     "geosite:openai",
+     "domain:claude.ai",
+     "domain:claude.com",
+     "domain:anthropic.com",
+     "domain:claudeusercontent.com",
+     "domain:clau.de",
+     "geosite:anthropic",
+     "domain:gemini.google.com",
+     "domain:aistudio.google.com",
+     "domain:generativelanguage.googleapis.com",
+     "domain:bard.google.com",
+     "domain:notebooklm.google.com",
+     "domain:labs.google",
+     "domain:deepmind.google",
+     "geosite:google-gemini",
+     "geosite:google-deepmind",
+     "domain:copilot.microsoft.com",
+     "domain:copilot.cloud.microsoft",
+     "domain:sydney.bing.com",
+     "domain:githubcopilot.com",
+     "geosite:github-copilot",
+     "domain:grok.com",
+     "domain:x.ai",
+     "geosite:xai",
+     "domain:perplexity.ai",
+     "domain:pplx.ai",
+     "geosite:perplexity",
+     "domain:deepseek.com",
+     "geosite:deepseek",
+     "domain:midjourney.com",
+     "domain:suno.com",
+     "domain:suno.ai",
+     "domain:elevenlabs.io",
+     "domain:runwayml.com",
+     "domain:character.ai",
+     "domain:poe.com",
+     "domain:udio.com",
+     "domain:leonardo.ai",
+     "domain:ideogram.ai",
+     "domain:pika.art",
+     "domain:klingai.com",
+     "domain:heygen.com",
+     "domain:krea.ai",
+     "geosite:elevenlabs",
+     "domain:mistral.ai",
+     "domain:huggingface.co",
+     "domain:hf.co",
+     "domain:hf.space",
+     "geosite:huggingface",
+     "domain:cursor.com",
+     "domain:cursor.sh",
+     "domain:cursorapi.com",
+     "domain:windsurf.com",
+     "domain:codeium.com",
+     "domain:replit.com",
+     "domain:v0.dev",
+     "domain:bolt.new",
+     "domain:lovable.dev",
+     "geosite:cursor",
+     "geosite:windsurf",
+     "geosite:trae",
+     "geosite:jetbrains-ai",
+     "domain:meta.ai",
+     "domain:qwen.ai",
+     "domain:qwenlm.ai",
+     "domain:kimi.com",
+     "domain:moonshot.ai",
+     "domain:minimax.io",
+     "domain:z.ai",
+     "domain:manus.im",
+     "domain:you.com",
+     "domain:phind.com",
+     "geosite:category-ai-!cn",
+     "geosite:poe",
+     "geosite:groq",
+     "geosite:cerebras",
+     "geosite:category-ai-chat-!cn"
+    ],
+    "apps": [
+     "ChatGPT.exe",
+     "claude.exe",
+     "Perplexity.exe",
+     "Cursor.exe",
+     "Windsurf.exe",
+     "Trae.exe"
+    ],
+    "packages": [
+     "com.openai.chatgpt",
+     "com.anthropic.claude",
+     "com.google.android.apps.bard",
+     "com.microsoft.copilot",
+     "ai.x.grok",
+     "ai.perplexity.app.android",
+     "com.deepseek.chat",
+     "ai.mistral.chat"
+    ]
+   },
+   {
+    "id": "openai",
+    "name": "ChatGPT / OpenAI",
+    "icon": "💬",
+    "match": [
+     "domain:openai.com",
+     "domain:chatgpt.com",
+     "domain:chat.com",
+     "domain:oaistatic.com",
+     "domain:oaiusercontent.com",
+     "domain:sora.com",
+     "domain:openai.org",
+     "geosite:openai"
+    ],
+    "apps": [
+     "ChatGPT.exe"
+    ],
+    "packages": [
+     "com.openai.chatgpt"
+    ]
+   },
+   {
+    "id": "claude",
+    "name": "Claude / Anthropic",
+    "icon": "✳️",
+    "match": [
+     "domain:claude.ai",
+     "domain:claude.com",
+     "domain:anthropic.com",
+     "domain:claudeusercontent.com",
+     "domain:clau.de",
+     "geosite:anthropic"
+    ],
+    "apps": [
+     "claude.exe"
+    ],
+    "packages": [
+     "com.anthropic.claude"
+    ]
+   },
+   {
+    "id": "gemini",
+    "name": "Gemini / AI Studio",
+    "icon": "♊",
+    "match": [
+     "domain:gemini.google.com",
+     "domain:aistudio.google.com",
+     "domain:generativelanguage.googleapis.com",
+     "domain:bard.google.com",
+     "domain:notebooklm.google.com",
+     "domain:labs.google",
+     "domain:deepmind.google",
+     "geosite:google-gemini",
+     "geosite:google-deepmind"
+    ],
+    "packages": [
+     "com.google.android.apps.bard"
+    ]
+   },
+   {
+    "id": "copilot",
+    "name": "Copilot",
+    "icon": "🧭",
+    "match": [
+     "domain:copilot.microsoft.com",
+     "domain:copilot.cloud.microsoft",
+     "domain:sydney.bing.com",
+     "domain:githubcopilot.com",
+     "geosite:github-copilot"
+    ],
+    "packages": [
+     "com.microsoft.copilot"
+    ]
+   },
+   {
+    "id": "grok",
+    "name": "Grok / xAI",
+    "icon": "✖️",
+    "match": [
+     "domain:grok.com",
+     "domain:x.ai",
+     "geosite:xai"
+    ],
+    "packages": [
+     "ai.x.grok"
+    ]
+   },
+   {
+    "id": "perplexity",
+    "name": "Perplexity",
+    "icon": "🔎",
+    "match": [
+     "domain:perplexity.ai",
+     "domain:pplx.ai",
+     "geosite:perplexity"
+    ],
+    "apps": [
+     "Perplexity.exe"
+    ],
+    "packages": [
+     "ai.perplexity.app.android"
+    ]
+   },
+   {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "icon": "🐋",
+    "match": [
+     "domain:deepseek.com",
+     "geosite:deepseek"
+    ],
+    "packages": [
+     "com.deepseek.chat"
+    ]
+   },
+   {
+    "id": "aimedia",
+    "name": "Midjourney, Suno, ElevenLabs",
+    "icon": "🎨",
+    "match": [
+     "domain:midjourney.com",
+     "domain:suno.com",
+     "domain:suno.ai",
+     "domain:elevenlabs.io",
+     "domain:runwayml.com",
+     "domain:character.ai",
+     "domain:poe.com",
+     "domain:udio.com",
+     "domain:leonardo.ai",
+     "domain:ideogram.ai",
+     "domain:pika.art",
+     "domain:klingai.com",
+     "domain:heygen.com",
+     "domain:krea.ai",
+     "geosite:elevenlabs"
+    ]
+   },
+   {
+    "id": "mistral",
+    "name": "Mistral / Le Chat",
+    "icon": "🌬️",
+    "match": [
+     "domain:mistral.ai"
+    ],
+    "packages": [
+     "ai.mistral.chat"
+    ]
+   },
+   {
+    "id": "huggingface",
+    "name": "Hugging Face",
+    "icon": "🤗",
+    "match": [
+     "domain:huggingface.co",
+     "domain:hf.co",
+     "domain:hf.space",
+     "geosite:huggingface"
+    ]
+   },
+   {
+    "id": "codeai",
+    "name": "Cursor, Windsurf, Replit",
+    "icon": "⌨️",
+    "match": [
+     "domain:cursor.com",
+     "domain:cursor.sh",
+     "domain:cursorapi.com",
+     "domain:windsurf.com",
+     "domain:codeium.com",
+     "domain:replit.com",
+     "domain:v0.dev",
+     "domain:bolt.new",
+     "domain:lovable.dev",
+     "geosite:cursor",
+     "geosite:windsurf",
+     "geosite:trae",
+     "geosite:jetbrains-ai"
+    ],
+    "apps": [
+     "Cursor.exe",
+     "Windsurf.exe",
+     "Trae.exe"
+    ]
+   },
+   {
+    "id": "meta-ai",
+    "name": "Meta AI, Qwen, Kimi",
+    "icon": "🧠",
+    "match": [
+     "domain:meta.ai",
+     "domain:qwen.ai",
+     "domain:qwenlm.ai",
+     "domain:kimi.com",
+     "domain:moonshot.ai",
+     "domain:minimax.io",
+     "domain:z.ai",
+     "domain:manus.im",
+     "domain:you.com",
+     "domain:phind.com"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "games",
+  "name": "Игры",
+  "icon": "🎮",
+  "items": [
+   {
+    "id": "riot",
+    "name": "Valorant / Riot / LoL",
+    "icon": "🎯",
+    "match": [
+     "domain:riotgames.com",
+     "domain:riotcdn.net",
+     "domain:playvalorant.com",
+     "domain:leagueoflegends.com",
+     "domain:pvp.net",
+     "domain:riot.net",
+     "domain:vivox.com",
+     "domain:rgpub.io",
+     "geosite:riot"
+    ],
+    "apps": [
+     "RiotClientServices.exe",
+     "RiotClientUx.exe",
+     "VALORANT.exe",
+     "VALORANT-Win64-Shipping.exe",
+     "LeagueClient.exe",
+     "LeagueClientUx.exe",
+     "LeagueClientUxRender.exe",
+     "League of Legends.exe"
+    ],
+    "packages": [
+     "com.riotgames.league.wildrift"
+    ]
+   },
+   {
+    "id": "roblox",
+    "name": "Roblox",
+    "icon": "🟥",
+    "match": [
+     "domain:roblox.com",
+     "domain:rbxcdn.com",
+     "domain:rbx.com",
+     "domain:robloxlabs.com",
+     "domain:roblox.cn",
+     "geosite:roblox",
+     "128.116.0.0/17"
+    ],
+    "apps": [
+     "RobloxPlayerBeta.exe",
+     "RobloxPlayerLauncher.exe",
+     "RobloxStudioBeta.exe"
+    ],
+    "packages": [
+     "com.roblox.client"
+    ]
+   },
+   {
+    "id": "steam",
+    "name": "Steam / CS2 / Dota",
+    "icon": "🚂",
+    "match": [
+     "domain:steampowered.com",
+     "domain:steamcommunity.com",
+     "domain:steamstatic.com",
+     "domain:steamcontent.com",
+     "domain:steamserver.net",
+     "domain:valvesoftware.com",
+     "domain:counter-strike.net",
+     "domain:dota2.com",
+     "geosite:steam"
+    ],
+    "apps": [
+     "steam.exe",
+     "steamwebhelper.exe",
+     "steamservice.exe",
+     "cs2.exe",
+     "dota2.exe"
+    ],
+    "packages": [
+     "com.valvesoftware.android.steam.community"
+    ]
+   },
+   {
+    "id": "epic",
+    "name": "Epic Games / Fortnite",
+    "icon": "⚫",
+    "match": [
+     "domain:epicgames.com",
+     "domain:epicgames.dev",
+     "domain:unrealengine.com",
+     "domain:fortnite.com",
+     "domain:easyanticheat.net",
+     "domain:epicgamescdn.com",
+     "geosite:epicgames"
+    ],
+    "apps": [
+     "EpicGamesLauncher.exe",
+     "EpicWebHelper.exe",
+     "FortniteLauncher.exe",
+     "FortniteClient-Win64-Shipping.exe"
+    ],
+    "packages": [
+     "com.epicgames.fortnite"
+    ]
+   },
+   {
+    "id": "blizzard",
+    "name": "Battle.net / Blizzard",
+    "icon": "❄️",
+    "match": [
+     "domain:battle.net",
+     "domain:blizzard.com",
+     "domain:blz-contentstack.com",
+     "domain:battlenet.com.cn",
+     "geosite:blizzard"
+    ],
+    "apps": [
+     "Battle.net.exe",
+     "Overwatch.exe",
+     "Wow.exe",
+     "Diablo IV.exe"
+    ]
+   },
+   {
+    "id": "ea",
+    "name": "EA / Origin",
+    "icon": "🅴",
+    "match": [
+     "domain:ea.com",
+     "domain:origin.com",
+     "domain:eaplay.com",
+     "domain:tnt-ea.com",
+     "geosite:ea",
+     "geosite:origin"
+    ],
+    "apps": [
+     "EADesktop.exe",
+     "EABackgroundService.exe",
+     "Origin.exe"
+    ]
+   },
+   {
+    "id": "faceit",
+    "name": "FACEIT",
+    "icon": "🟧",
+    "match": [
+     "domain:faceit.com",
+     "domain:faceit-cdn.net",
+     "geosite:faceit"
+    ],
+    "apps": [
+     "FACEIT.exe"
+    ]
+   },
+   {
+    "id": "minecraft",
+    "name": "Minecraft",
+    "icon": "⛏️",
+    "match": [
+     "domain:minecraft.net",
+     "domain:mojang.com",
+     "domain:minecraftservices.com",
+     "geosite:mojang"
+    ],
+    "apps": [
+     "MinecraftLauncher.exe",
+     "Minecraft.Windows.exe"
+    ],
+    "packages": [
+     "com.mojang.minecraftpe"
+    ]
+   },
+   {
+    "id": "consoles",
+    "name": "Xbox / PlayStation",
+    "icon": "🕹️",
+    "match": [
+     "domain:xbox.com",
+     "domain:xboxlive.com",
+     "domain:playstation.com",
+     "domain:playstation.net",
+     "domain:sonyentertainmentnetwork.com",
+     "geosite:xbox",
+     "geosite:playstation",
+     "geosite:nintendo"
+    ],
+    "apps": [
+     "XboxPcApp.exe"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "video",
+  "name": "Видео и музыка",
+  "icon": "📺",
+  "items": [
+   {
+    "id": "youtube",
+    "name": "YouTube",
+    "icon": "▶️",
+    "match": [
+     "domain:youtube.com",
+     "domain:youtu.be",
+     "domain:googlevideo.com",
+     "domain:ytimg.com",
+     "domain:ggpht.com",
+     "domain:youtube-nocookie.com",
+     "domain:youtubei.googleapis.com",
+     "geosite:youtube"
+    ],
+    "packages": [
+     "com.google.android.youtube",
+     "com.google.android.apps.youtube.music"
+    ]
+   },
+   {
+    "id": "twitch",
+    "name": "Twitch",
+    "icon": "💜",
+    "match": [
+     "domain:twitch.tv",
+     "domain:ttvnw.net",
+     "domain:jtvnw.net",
+     "domain:twitchcdn.net",
+     "geosite:twitch"
+    ],
+    "packages": [
+     "tv.twitch.android.app"
+    ]
+   },
+   {
+    "id": "netflix",
+    "name": "Netflix",
+    "icon": "🎬",
+    "match": [
+     "domain:netflix.com",
+     "domain:nflxvideo.net",
+     "domain:nflximg.net",
+     "domain:nflxext.com",
+     "domain:nflxso.net",
+     "geosite:netflix"
+    ],
+    "packages": [
+     "com.netflix.mediaclient"
+    ]
+   },
+   {
+    "id": "tiktok",
+    "name": "TikTok",
+    "icon": "🎵",
+    "match": [
+     "domain:tiktok.com",
+     "domain:tiktokv.com",
+     "domain:tiktokcdn.com",
+     "domain:byteoversea.com",
+     "domain:ibytedtos.com",
+     "domain:muscdn.com",
+     "geosite:tiktok"
+    ],
+    "packages": [
+     "com.zhiliaoapp.musically",
+     "com.ss.android.ugc.trill"
+    ]
+   },
+   {
+    "id": "spotify",
+    "name": "Spotify",
+    "icon": "🟢",
+    "match": [
+     "domain:spotify.com",
+     "domain:scdn.co",
+     "domain:spotifycdn.com",
+     "domain:spotify.design",
+     "domain:pscdn.co",
+     "geosite:spotify"
+    ],
+    "apps": [
+     "Spotify.exe"
+    ],
+    "packages": [
+     "com.spotify.music"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "social",
+  "name": "Соцсети",
+  "icon": "🌐",
+  "items": [
+   {
+    "id": "instagram",
+    "name": "Instagram",
+    "icon": "📸",
+    "match": [
+     "domain:instagram.com",
+     "domain:cdninstagram.com",
+     "domain:ig.me",
+     "domain:threads.net",
+     "domain:threads.com",
+     "geosite:instagram"
+    ],
+    "packages": [
+     "com.instagram.android"
+    ]
+   },
+   {
+    "id": "meta",
+    "name": "Facebook / Messenger",
+    "icon": "📘",
+    "match": [
+     "domain:facebook.com",
+     "domain:fbcdn.net",
+     "domain:fb.com",
+     "domain:fb.me",
+     "domain:messenger.com",
+     "domain:meta.com",
+     "domain:facebook.net",
+     "geosite:facebook"
+    ],
+    "apps": [
+     "Messenger.exe"
+    ],
+    "packages": [
+     "com.facebook.katana",
+     "com.facebook.orca"
+    ]
+   },
+   {
+    "id": "x",
+    "name": "X (Twitter)",
+    "icon": "🐦",
+    "match": [
+     "domain:x.com",
+     "domain:twitter.com",
+     "domain:twimg.com",
+     "domain:t.co",
+     "geosite:twitter"
+    ],
+    "packages": [
+     "com.twitter.android"
+    ]
+   },
+   {
+    "id": "reddit",
+    "name": "Reddit",
+    "icon": "👽",
+    "match": [
+     "domain:reddit.com",
+     "domain:redd.it",
+     "domain:redditmedia.com",
+     "domain:redditstatic.com",
+     "geosite:reddit"
+    ],
+    "packages": [
+     "com.reddit.frontpage"
+    ]
+   },
+   {
+    "id": "linkedin",
+    "name": "LinkedIn",
+    "icon": "💼",
+    "match": [
+     "domain:linkedin.com",
+     "domain:licdn.com",
+     "geosite:linkedin"
+    ],
+    "packages": [
+     "com.linkedin.android"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "messengers",
+  "name": "Мессенджеры",
+  "icon": "💬",
+  "items": [
+   {
+    "id": "telegram",
+    "name": "Telegram",
+    "icon": "✈️",
+    "match": [
+     "domain:telegram.org",
+     "domain:t.me",
+     "domain:telegram.me",
+     "domain:telesco.pe",
+     "domain:tdesktop.com",
+     "domain:telegra.ph",
+     "geosite:telegram",
+     "geoip:telegram"
+    ],
+    "apps": [
+     "Telegram.exe",
+     "AyuGram.exe",
+     "Kotatogram.exe",
+     "64Gram.exe"
+    ],
+    "packages": [
+     "org.telegram.messenger",
+     "org.telegram.messenger.web",
+     "org.thunderdog.challegram"
+    ]
+   },
+   {
+    "id": "discord",
+    "name": "Discord",
+    "icon": "🎧",
+    "match": [
+     "domain:discord.com",
+     "domain:discord.gg",
+     "domain:discordapp.com",
+     "domain:discordapp.net",
+     "domain:discord.media",
+     "domain:discordcdn.com",
+     "geosite:discord"
+    ],
+    "apps": [
+     "Discord.exe",
+     "DiscordPTB.exe",
+     "DiscordCanary.exe"
+    ],
+    "packages": [
+     "com.discord"
+    ]
+   },
+   {
+    "id": "whatsapp",
+    "name": "WhatsApp",
+    "icon": "📞",
+    "match": [
+     "domain:whatsapp.com",
+     "domain:whatsapp.net",
+     "domain:wa.me",
+     "geosite:whatsapp"
+    ],
+    "apps": [
+     "WhatsApp.exe",
+     "WhatsApp.Root.exe"
+    ],
+    "packages": [
+     "com.whatsapp",
+     "com.whatsapp.w4b"
+    ]
+   },
+   {
+    "id": "signal",
+    "name": "Signal",
+    "icon": "🔵",
+    "match": [
+     "domain:signal.org",
+     "domain:whispersystems.org",
+     "domain:signal.group",
+     "geosite:signal"
+    ],
+    "apps": [
+     "Signal.exe"
+    ],
+    "packages": [
+     "org.thoughtcrime.securesms"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "services",
+  "name": "Сервисы",
+  "icon": "🧩",
+  "items": [
+   {
+    "id": "google",
+    "name": "Google",
+    "icon": "🔍",
+    "match": [
+     "geosite:google"
+    ]
+   },
+   {
+    "id": "github",
+    "name": "GitHub",
+    "icon": "🐱",
+    "match": [
+     "domain:github.com",
+     "domain:githubusercontent.com",
+     "domain:githubassets.com",
+     "domain:github.io",
+     "geosite:github"
+    ],
+    "apps": [
+     "GitHubDesktop.exe"
+    ],
+    "packages": [
+     "com.github.android"
+    ]
+   },
+   {
+    "id": "microsoft",
+    "name": "Microsoft / Windows Update",
+    "icon": "Ⓜ️",
+    "match": [
+     "geosite:microsoft"
+    ]
+   },
+   {
+    "id": "apple",
+    "name": "Apple / iCloud",
+    "icon": "🍎",
+    "match": [
+     "geosite:apple",
+     "geosite:icloud"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "countries",
+  "name": "Страны",
+  "icon": "🗺️",
+  "items": [
+   {
+    "id": "ru",
+    "name": "Россия (RU-трафик)",
+    "icon": "🇷🇺",
+    "match": [
+     "geosite:category-ru",
+     "domain:ru",
+     "domain:su",
+     "domain:xn--p1ai",
+     "geoip:ru"
+    ]
+   },
+   {
+    "id": "ru-blocked",
+    "name": "Заблокированное в России",
+    "icon": "🚫",
+    "match": [
+     "geosite:ru-blocked",
+     "geoip:ru-blocked"
+    ]
+   },
+   {
+    "id": "pl",
+    "name": "Польша",
+    "icon": "🇵🇱",
+    "match": [
+     "domain:pl",
+     "geoip:pl"
+    ]
+   },
+   {
+    "id": "ua",
+    "name": "Украина",
+    "icon": "🇺🇦",
+    "match": [
+     "domain:ua",
+     "geoip:ua"
+    ]
+   },
+   {
+    "id": "by",
+    "name": "Беларусь",
+    "icon": "🇧🇾",
+    "match": [
+     "domain:by",
+     "geoip:by"
+    ]
+   },
+   {
+    "id": "kz",
+    "name": "Казахстан",
+    "icon": "🇰🇿",
+    "match": [
+     "domain:kz",
+     "geoip:kz"
+    ]
+   },
+   {
+    "id": "de",
+    "name": "Германия",
+    "icon": "🇩🇪",
+    "match": [
+     "domain:de",
+     "geoip:de"
+    ]
+   },
+   {
+    "id": "us",
+    "name": "США",
+    "icon": "🇺🇸",
+    "match": [
+     "domain:us",
+     "geoip:us"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "safety",
+  "name": "Реклама и безопасность",
+  "icon": "🛡️",
+  "items": [
+   {
+    "id": "ads",
+    "name": "Реклама и трекеры",
+    "icon": "🛑",
+    "match": [
+     "geosite:category-ads-all"
+    ]
+   }
+  ]
+ }
+]

@@ -100,8 +100,49 @@ func create(ctx context.Context, logger log.ContextLogger, tag, typ string, opti
 		return nil, err
 	}
 	if why := untested(s); why != "" {
-		return nil, errors.New(why + " has not been tested on the new engine yet")
+		return nil, errors.New(why + notTested)
 	}
+	return assemble(ctx, logger, tag, typ, s, networks, dial)
+}
+
+const notTested = " has not been tested on the new engine yet"
+
+// Native is an outbound with a server in the format of UniConnect (package uni/config).
+const Native = "uni"
+
+type NativeOptions struct {
+	option.DialerOptions
+	Server stdjson.RawMessage `json:"server"`
+}
+
+// RegisterNative adds the type "uni". There is no old engine for these servers: what has not been tested runs too, but the
+// list of engines says so.
+func RegisterNative(registry *outbound.Registry) {
+	outbound.Register[NativeOptions](registry, Native, func(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag string, o NativeOptions) (adapter.Outbound, error) {
+		s := &config.Server{}
+		if err := stdjson.Unmarshal(o.Server, s); err != nil {
+			return nil, err
+		}
+		if s.Protocol == config.WireGuardP && s.WireGuard == nil {
+			return nil, errors.New("wireguard: no keys")
+		}
+		networks := []string{N.NetworkTCP, N.NetworkUDP}
+		if s.Protocol == config.HTTP {
+			networks = networks[:1]
+		}
+		h, err := assemble(ctx, logger, tag, s.Protocol, s, networks, o.DialerOptions)
+		if err != nil {
+			return nil, err
+		}
+		if why := untested(s); why != "" {
+			h.note = why + notTested
+			logger.Warn(h.note)
+		}
+		return h, nil
+	})
+}
+
+func assemble(ctx context.Context, logger log.ContextLogger, tag, typ string, s *config.Server, networks []string, dial option.DialerOptions) (*Outbound, error) {
 	d, err := dialer.New(ctx, dial, hasDomain(s))
 	if err != nil {
 		return nil, err
@@ -114,7 +155,7 @@ func create(ctx context.Context, logger log.ContextLogger, tag, typ string, opti
 		}
 		return dns.Lookup(ctx, host, adapter.DNSQueryOptions{})
 	}}
-	h = &Outbound{
+	h := &Outbound{
 		Adapter: outbound.NewAdapterWithDialerOptions(typ, tag, networks, dial),
 		logger:  logger,
 		build:   func() (uni.Outbound, error) { return s.Build(v, env) },

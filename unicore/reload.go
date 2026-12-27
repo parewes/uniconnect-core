@@ -40,6 +40,8 @@ import (
 	"github.com/sagernet/sing/common/json"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
+
+	"github.com/parewes/uniconnect-core/v2/policyout"
 )
 
 // RestartError: такое изменение на ходу не применить — нужен новый запуск ядра.
@@ -103,9 +105,14 @@ type plan struct {
 	fixed   map[string]string // то, что на ходу не меняется, по разделам
 	modes   []string          // режимы, на которые ссылаются правила
 	refs    references
+	policy  bool // конфиг версии 3
 }
 
 func newPlan(ctx context.Context, content []byte) (*plan, error) {
+	content, policy, err := expand(content)
+	if err != nil {
+		return nil, err
+	}
 	options, err := parse(ctx, content)
 	if err != nil {
 		return nil, err
@@ -116,7 +123,7 @@ func newPlan(ctx context.Context, content []byte) (*plan, error) {
 	if err := dec.Decode(&raw); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
 	}
-	p := &plan{options: options, modes: clashmode.CalculateModeList(options)}
+	p := &plan{options: options, modes: clashmode.CalculateModeList(options), policy: policy}
 	p.specs = specsOf(options, raw)
 	p.refs = referencesOf(options, raw, p.specs)
 	p.fixed = fixedOf(raw)
@@ -735,8 +742,10 @@ func (b *builder) rules() error {
 		b.closeRuleSets()
 		return fmt.Errorf("initialize router: %w", err)
 	}
-	if t := service.PtrFromContext[trafficcontrol.Manager](b.ctx); t != nil {
-		router.AppendTracker(t)
+	if !b.plan.policy {
+		for _, t := range b.live.trackers {
+			router.AppendTracker(t)
+		}
 	}
 	if err := dnsRouter.Initialize(dnsOptions.Rules); err != nil {
 		b.closeRuleSets()
@@ -1166,10 +1175,10 @@ func decide(rules []adapter.Rule, v *view, md adapter.InboundContext) ([]adapter
 		}
 		switch action := rule.Action().(type) {
 		case *R.RuleActionRoute:
-			return chainOf(v.byTag[action.Outbound], md.Network)
+			return chainOf(v.byTag[action.Outbound], &md)
 		case *R.RuleActionBypass:
 			if action.Outbound != "" {
-				return chainOf(v.byTag[action.Outbound], md.Network)
+				return chainOf(v.byTag[action.Outbound], &md)
 			}
 		case *R.RuleActionReject, *R.RuleActionHijackDNS:
 			return nil, false
@@ -1183,10 +1192,16 @@ func decide(rules []adapter.Rule, v *view, md adapter.InboundContext) ([]adapter
 			}
 		}
 	}
-	return chainOf(v.def, md.Network)
+	return chainOf(v.def, &md)
 }
 
-func chainOf(o adapter.Outbound, network string) ([]adapter.Outbound, bool) {
+func chainOf(o adapter.Outbound, md *adapter.InboundContext) ([]adapter.Outbound, bool) {
+	network := md.Network
+	if p, ok := o.(*policyout.Outbound); ok { // конфиг версии 3: сам этот выход в цепочку не входит
+		if o = p.Next(md); o == nil {
+			return nil, false
+		}
+	}
 	var chain []adapter.Outbound
 	for o != nil {
 		chain = append(chain, o)

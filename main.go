@@ -7,6 +7,8 @@
 //	uniconnect-core version
 //	uniconnect-core protocols
 //	uniconnect-core engines -c config.json [-D dir]
+//	uniconnect-core services
+//	uniconnect-core explain -c config.json [-D dir] [--domain claude.ai] [--ip 1.2.3.4] [--port 443] [--network tcp] [--app PATH]
 //	uniconnect-core probe -c config.json --tags a,b --url URL [--big URL] [--timeout 8s] [--parallel 3]
 //
 // Servers run on the engine of our own (package uni) if it has been tested with everything they use, otherwise on
@@ -27,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -37,6 +40,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 
+	"github.com/parewes/uniconnect-core/v2/uni/route"
 	"github.com/parewes/uniconnect-core/v2/unicore"
 )
 
@@ -48,6 +52,9 @@ func usage() {
   uniconnect-core protocols        (JSON list of every client protocol in this build)
   uniconnect-core engines -c config.json [-D dir]
                                    (JSON list of the servers: which engine each one runs on and why)
+  uniconnect-core services         (JSON list of the services that rules can name: claude, steam, …)
+  uniconnect-core explain -c config.json [-D dir] [--domain NAME] [--ip ADDRESS] [--port N] [--network tcp|udp] [--protocol tls] [--app PATH]
+                                   (config of version 3: where such a connection goes, why, and who is asked for its address)
   uniconnect-core probe -c config.json --tags a,b --url URL [--big URL] [--timeout 8s] [--parallel 3]
                                    (unblock self-test: JSON result per outbound tag)`)
 	os.Exit(2)
@@ -62,6 +69,7 @@ func main() {
 	stdinStop, oldEngines := false, false
 	var mem unicore.MemoryOptions
 	var pa probeArgs
+	asked := route.Conn{Network: "tcp", Port: 443}
 	intArg := func(i *int) int {
 		*i++
 		if *i >= len(os.Args) {
@@ -122,6 +130,15 @@ func main() {
 				}
 				pa.parallel = n
 			}
+		case "--domain", "--ip", "--port", "--network", "--protocol", "--app":
+			flag := os.Args[i]
+			i++
+			if i >= len(os.Args) {
+				usage()
+			}
+			if err := describe(&asked, flag, os.Args[i]); err != nil {
+				fatal(err)
+			}
 		case "--disable-color":
 		default:
 			usage()
@@ -137,7 +154,12 @@ func main() {
 		fmt.Println(unicore.Version())
 		fmt.Println("Environment:", unicore.Environment())
 		return
-	case "check", "run", "engines":
+	case "services":
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(route.Builtin())
+		return
+	case "check", "run", "engines", "explain":
 	case "probe":
 		if len(pa.tags) == 0 || pa.url == "" {
 			usage()
@@ -165,17 +187,23 @@ func main() {
 		}
 		return
 	}
-	if cmd == "probe" || cmd == "engines" { // short-lived: no memory reclaimer, no TUN in the config
+	if cmd == "probe" || cmd == "engines" || cmd == "explain" { // short-lived: no memory reclaimer, no TUN in the config
 		mem.Keep = true
 	}
 	instance, err := unicore.New(unicore.Options{Config: content, Memory: mem, OldEngines: oldEngines})
 	if err != nil {
 		fatal(err)
 	}
-	if cmd == "engines" { // nothing is started
+	if cmd == "engines" || cmd == "explain" { // nothing is started
+		var answer any = instance.Engines()
+		if cmd == "explain" {
+			if answer, err = instance.Explain(asked); err != nil {
+				fatal(err)
+			}
+		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(instance.Engines())
+		_ = enc.Encode(answer)
 		_ = instance.Close()
 		return
 	}
@@ -208,6 +236,27 @@ func main() {
 	case <-time.After(C.FatalStopTimeout):
 		log.Error("uniconnect-core: stopping took too long")
 	}
+}
+
+// describe takes one flag of "explain".
+func describe(c *route.Conn, flag, v string) (err error) {
+	switch flag {
+	case "--domain":
+		c.Domain = v
+	case "--ip":
+		c.IP, err = netip.ParseAddr(v)
+	case "--port":
+		var n uint64
+		n, err = strconv.ParseUint(v, 10, 16)
+		c.Port = uint16(n)
+	case "--network":
+		c.Network = v
+	case "--protocol":
+		c.Protocol = v
+	case "--app":
+		c.Path = v
+	}
+	return
 }
 
 // serveCommands reads commands line by line until the parent closes the pipe. Unknown lines are ignored.

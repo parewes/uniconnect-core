@@ -35,14 +35,18 @@ type Outbound struct {
 	logger log.ContextLogger
 	build  func() (uni.Outbound, error)
 	via    *via
-	tunnel bool // WireGuard: the connections inside outlive a change of the network, only the socket is replaced
-	shared bool // many connections in one
+	tunnel bool   // WireGuard: the connections inside outlive a change of the network, only the socket is replaced
+	shared bool   // many connections in one
+	note   string // what of the server has not been tested; only for servers in the format of our own
 
 	mu     sync.Mutex
 	cur    *instance
 	idle   bool // nobody refers to this server: do not keep connections to it
 	closed bool
 }
+
+// Note says what of the server has not been checked against a real one.
+func (h *Outbound) Note() string { return h.note }
 
 // instance is the engine's side of the server and how many connections go through it.
 type instance struct {

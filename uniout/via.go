@@ -28,6 +28,11 @@ type via struct {
 	open map[*packets]struct{}
 }
 
+// NewDialer lets the engine dial through sing-box. direct: no other outbound in between.
+func NewDialer(d N.Dialer, tag string, direct bool) uni.Dialer {
+	return &via{dialer: d, tag: tag, direct: direct}
+}
+
 func (v *via) context(ctx context.Context) context.Context {
 	ctx, metadata := adapter.ExtendContext(ctx) // a shared connection is dialed without the context of a request
 	metadata.Outbound = v.tag
