@@ -41,6 +41,7 @@ func NewTunnels(via uni.Dialer, server uni.Target, t tlsx.Config, h3 bool, bbr s
 			s.cfg.TLS.ALPN = []string{"h2", "http/1.1"}
 		}
 		x.pool = newPool(s)
+		x.pool.prior = true
 		return x, nil
 	}
 	if t.Reality != nil {

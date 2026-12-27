@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -401,6 +402,9 @@ func TestThirdStage(t *testing.T) {
 }
 
 func runThird(t *testing.T, e *e2eEnv, c thirdCase) {
+	if raceDetector && strings.Contains(c.name, "restls") {
+		t.Skip("restls-client-go reads a counter without a lock, only to print it when debugging")
+	}
 	r := &importer.Result{}
 	id := "x"
 	if c.link != "" {

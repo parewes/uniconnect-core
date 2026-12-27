@@ -221,7 +221,7 @@ func TestFormat3Servers(t *testing.T) {
 	    {"id": "far", "protocol": "hysteria2", "address": "far.example.com", "port": 443, "password": "p", "tls": {"sni": "far.example.com"}, "via": "nl"},
 	    {"id": "rare", "protocol": "trojan", "address": "rare.example.com", "port": 443, "password": "p", "tls": {"fingerprint": "qq"}},
 	    {"id": "wg", "endpoint": {"type": "wireguard", "address": ["10.0.0.2/32"], "private_key": "` + key + `", "peers": [{"address": "192.0.2.1", "port": 1, "public_key": "` + key + `", "allowed_ips": ["0.0.0.0/0"]}]}},
-	    {"id": "old", "outbound": {"type": "clash", "proxy": {"name": "s", "type": "snell", "server": "s.example.com", "port": 1, "psk": "p", "version": 3}}}
+	    {"id": "old", "outbound": {"type": "clash", "proxy": {"name": "s", "type": "sudoku", "server": "s.example.com", "port": 1, "key": "k", "http-mask-mode": "stream"}}}
 	  ],
 	  "groups": [
 	    {"id": "main", "type": "select", "members": ["auto", "nl", "wg"], "default": "nl"},

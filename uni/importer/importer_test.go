@@ -65,7 +65,8 @@ func TestCore(t *testing.T) {
 	    {"type": "hysteria2", "tag": "hy", "server": "1.2.3.4", "server_port": 443, "server_ports": ["20000:30000"], "password": "p", "up_mbps": 80, "obfs": {"type": "salamander", "password": "o"}, "tls": {"enabled": true, "server_name": "h", "insecure": true}},
 	    {"type": "tuic", "tag": "tu", "server": "1.2.3.4", "server_port": 443, "uuid": "` + id + `", "password": "p", "congestion_control": "bbr", "udp_relay_mode": "quic", "heartbeat": "5s", "tls": {"enabled": true, "alpn": ["h3"]}},
 	    {"type": "anytls", "tag": "any", "server": "1.2.3.4", "server_port": 443, "password": "p", "tls": {"enabled": true}},
-	    {"type": "shadowtls", "tag": "stls", "server": "1.2.3.4", "server_port": 443, "version": 3},
+	    {"type": "shadowtls", "tag": "stls", "server": "1.2.3.4", "server_port": 443, "version": 3, "password": "p", "tls": {"enabled": true, "server_name": "s"}},
+	    {"type": "tor", "tag": "onion"},
 	    {"type": "xray", "tag": "xh", "outbounds": [{"tag": "node", "protocol": "vless", "settings": {"vnext": [{"address": "x.example.com", "port": 443, "users": [{"id": "` + id + `", "encryption": "none", "flow": null}]}]},
 	     "streamSettings": {"network": "xhttp", "security": "reality", "realitySettings": {"serverName": "s", "publicKey": "` + pbk + `", "shortId": "", "fingerprint": "chrome"},
 	      "xhttpSettings": {"path": "/p", "mode": "auto", "extra": {"xPaddingBytes": "100-200", "headers": {"A": "b"}}}}}]},
@@ -84,6 +85,9 @@ func TestCore(t *testing.T) {
 	}
 	if s := find(t, r, "tr"); s.Via != "" || string(s.Unblock) != `{"profile":"sni-rec"}` || s.Transport.Host != "cdn.example.com" || !reflect.DeepEqual(s.Transport.Headers, map[string]string{"X": "y"}) {
 		t.Errorf("tr: %+v %s", s, s.Unblock)
+	}
+	if s := find(t, r, "stls"); s.Protocol != config.Pipe || s.Transport.Type != "shadowtls" || s.Transport.Version != 3 || s.Transport.Password != "p" {
+		t.Errorf("stls: %+v %+v", s, s.Transport)
 	}
 	if s := find(t, r, "vm"); s.Via != "nl" || s.Transport != nil || s.TLS != nil {
 		t.Errorf("vm: %+v", s)
@@ -106,7 +110,7 @@ func TestCore(t *testing.T) {
 	if len(r.Groups) != 2 || r.Groups[0].Type != "select" || r.Groups[0].Default != "nl" || r.Groups[1].Type != "balance" {
 		t.Errorf("groups: %+v", r.Groups)
 	}
-	if !warned(r, "vm.some_new_option") || !warned(r, "stls: shadowtls") || len(r.Warnings) != 2 {
+	if !warned(r, "vm.some_new_option") || !warned(r, "onion: tor") || len(r.Warnings) != 2 {
 		t.Errorf("warnings: %q", r.Warnings)
 	}
 }

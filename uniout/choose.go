@@ -319,8 +319,6 @@ func untested(s *config.Server) string {
 		if len(s.WireGuard.Peers) > 1 {
 			return "WireGuard with several servers"
 		}
-	case config.ShadowsocksR:
-		return "ShadowsocksR"
 	case config.HysteriaV1, config.NaiveProto, config.Trust:
 		if s.TLS == nil {
 			return s.Protocol + " without TLS"

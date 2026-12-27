@@ -313,7 +313,11 @@ func TestRealStrategies(t *testing.T) {
 	r := newReal(t)
 	for _, name := range boxNames() {
 		r.box.set(boxes[name])
-		if err := r.try(r.prober, Web, blocked, nil); err == nil {
+		err := r.try(r.prober, Web, blocked, nil)
+		for i := 0; err == nil && i < 3; i++ { // Chrome shuffles its hello: now and then the name is cut by the end of a packet
+			err = r.try(r.prober, Web, blocked, nil)
+		}
+		if err == nil {
 			t.Errorf("the box %q does not block: the test proves nothing", name)
 		}
 		if err := r.try(r.prober, Web, free, nil); err != nil {

@@ -136,6 +136,7 @@ type h2pool struct {
 	mu     sync.Mutex // also held while dialing: the others wait and share the new connection
 	conns  []*http2.ClientConn
 	closed bool
+	prior  bool // a server that chooses nothing in ALPN speaks HTTP/2 all the same
 }
 
 func newPool(s *Stream) *h2pool { return &h2pool{s: s, t: newH2Transport(chromeKeepAlive)} }
@@ -166,7 +167,7 @@ func (p *h2pool) get(ctx context.Context) (*http2.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t, ok := c.(tlsx.Conn); ok && t.Protocol() != "h2" && p.s.cfg.TLS.Reality == nil {
+	if t, ok := c.(tlsx.Conn); ok && t.Protocol() != "h2" && !(p.prior && t.Protocol() == "") && p.s.cfg.TLS.Reality == nil {
 		_ = c.Close()
 		return nil, errors.New("the server does not speak HTTP/2")
 	}
