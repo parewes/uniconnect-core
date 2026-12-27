@@ -703,6 +703,12 @@ func httpVia(proxyPort int, url string, attempts int) ([]byte, error) {
 
 // udpEcho sends datagrams through SOCKS5 UDP ASSOCIATE and waits for the echo.
 func udpEcho(proxyPort int, target string) error {
+	payload := make([]byte, 600)
+	_, _ = rand.Read(payload)
+	return udpAsk(proxyPort, target, payload, func(answer []byte) bool { return bytes.Equal(answer, payload) })
+}
+
+func udpAsk(proxyPort int, target string, payload []byte, good func([]byte) bool) error {
 	ctl, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", proxyPort), 5*time.Second)
 	if err != nil {
 		return err
@@ -749,8 +755,6 @@ func udpEcho(proxyPort int, target string) error {
 	ip := net.ParseIP(host).To4()
 	var p int
 	fmt.Sscanf(portStr, "%d", &p)
-	payload := make([]byte, 600)
-	_, _ = rand.Read(payload)
 	pkt := append([]byte{0, 0, 0, 1}, ip...)
 	pkt = binary.BigEndian.AppendUint16(pkt, uint16(p))
 	pkt = append(pkt, payload...)
@@ -765,7 +769,7 @@ func udpEcho(proxyPort int, target string) error {
 		if err != nil {
 			continue
 		}
-		if n >= 10 && bytes.Equal(resp[10:n], payload) {
+		if n >= 10 && good(resp[10:n]) {
 			return nil
 		}
 	}

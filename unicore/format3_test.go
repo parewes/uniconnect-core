@@ -1,6 +1,7 @@
 package unicore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -15,6 +18,8 @@ import (
 
 	mdns "github.com/miekg/dns"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/srs"
+	"github.com/sagernet/sing-box/option"
 
 	"github.com/parewes/uniconnect-core/v2/uni/route"
 )
@@ -182,7 +187,7 @@ func (r *rig) connection(t *testing.T, host string) (rule string, chain []string
 		t.Fatal(err)
 	}
 	for _, c := range list.Connections {
-		if c.Metadata.Host == host {
+		if c.Metadata.Host == host { // for UDP to an address there is no name
 			return c.Rule, c.Chains
 		}
 	}
@@ -288,5 +293,142 @@ func TestConnectionsAfterReload(t *testing.T) {
 	_ = r.open("x.test", r.echo2, "x")
 	if rule, chain := r.connection(t, "x.test"); len(chain) != 1 || chain[0] != "b" || rule == "final" {
 		t.Errorf("shown as %q, %v", rule, chain)
+	}
+}
+
+// A rule about a program: here it is the test itself.
+func TestFormat3Program(t *testing.T) {
+	r := newRig(t)
+	dns, _ := dnsServer3(t)
+	self, err := os.Executable()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self) // on Windows also C:\RUNNER~1 to its full name, which is what the system tells the core
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	through := func(what string, want *hop, rules ...any) {
+		t.Helper()
+		cfg := r.config3(dns, "b", rules...)
+		if r.inst == nil {
+			r.start(cfg)
+		} else {
+			r.must(cfg)
+		}
+		other := r.a
+		if want == r.a {
+			other = r.b
+		}
+		n, m := want.n.Load(), other.n.Load()
+		_ = r.open("program.example", r.echo1, "x")
+		if want.n.Load() == n {
+			t.Errorf("%s: the connection went elsewhere (%d through the other server)", what, other.n.Load()-m)
+		}
+	}
+	through("another program", r.a, obj{"app": "another.exe", "route": "b"})
+	through("by the name", r.b, obj{"app": strings.ToUpper(filepath.Base(self)), "route": "b"})
+	through("by the path", r.b, obj{"path": self, "route": "b"})
+	through("by the folder", r.b, obj{"path": filepath.Dir(self) + string(filepath.Separator), "route": "b"})
+	through("a certain site is more important", r.a, obj{"path": self, "route": "b"}, obj{"domain": "program.example", "route": "a"})
+	if rule, _ := r.connection(t, "program.example"); rule == "" {
+		t.Error("no reason is shown")
+	}
+}
+
+// Lists come from files, in both formats of sing-box.
+func TestFormat3Lists(t *testing.T) {
+	r := newRig(t)
+	dns, _ := dnsServer3(t)
+	dir := t.TempDir()
+	var list bytes.Buffer
+	if err := srs.Write(&list, option.PlainRuleSet{Rules: []option.HeadlessRule{{Type: "default", DefaultOptions: option.DefaultHeadlessRule{
+		DomainSuffix: []string{"listed.example"}}}}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{"geosite-anthropic.srs": list.Bytes(), "geoip-test.json": []byte(`{"version": 1, "rules": [{"ip_cidr": ["198.51.100.0/24"]}]}`)} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := r.config3(dns, "b")
+	cfg["sets"] = dir
+	r.start(cfg)
+	b := r.b.n.Load()
+	_ = r.open("www.listed.example", r.echo1, "x") // the catalog has geosite:anthropic for claude
+	if r.b.n.Load() == b {
+		t.Error("a site from the list of the service went elsewhere")
+	}
+	if x, err := r.inst.Explain(route.Conn{Network: "tcp", Domain: "notlisted.example", Port: 443}); err != nil || x.Route != "main" {
+		t.Errorf("%+v, %v", x, err)
+	}
+	cfg = r.config3(dns, "a", obj{"name": "by address", "ip": "geoip:test", "route": "b"}) // everything in the test DNS is there
+	cfg["sets"] = dir
+	r.must(cfg)
+	b = r.b.n.Load()
+	_ = r.open("other.example", r.echo1, "x")
+	if r.b.n.Load() == b {
+		t.Error("an address from the list went elsewhere")
+	}
+	if rule, _ := r.connection(t, "other.example"); !strings.Contains(rule, "by address") {
+		t.Errorf("shown as %q", rule)
+	}
+}
+
+// UDP and DNS queries of programs: whatever DNS server a program asks, the profile of the service answers.
+func TestFormat3UDP(t *testing.T) {
+	r := newRig(t)
+	dns, asked := dnsServer3(t)
+	server := freePort(t)
+	startCore(t, obj{"log": obj{"level": "error"}, "inbounds": []any{obj{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": server}}})
+	echo, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = echo.Close() })
+	go func() {
+		b := make([]byte, 2048)
+		for {
+			n, from, err := echo.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			_, _ = echo.WriteTo(b[:n], from)
+		}
+	}()
+	port := echo.LocalAddr().(*net.UDPAddr).Port
+	cfg := r.config3(dns, "b", obj{"name": "udp", "ip": "127.0.0.0/8", "port": port, "network": "udp", "route": "c"})
+	cfg["servers"] = append(cfg["servers"].([]any), obj{"id": "c", "protocol": "socks", "address": "127.0.0.1", "port": server})
+	r.start(cfg)
+	if err := udpEcho(r.in, fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
+		t.Fatal(err)
+	}
+	if _, chain := r.connection(t, ""); len(chain) != 1 || chain[0] != "c" {
+		t.Errorf("UDP is shown with %v", chain)
+	}
+	ask := func(name string, rcode int, answers int) {
+		t.Helper()
+		q := (&mdns.Msg{}).SetQuestion(name, mdns.TypeA)
+		raw, _ := q.Pack()
+		if err := udpAsk(r.in, "198.51.100.53:53", raw, func(b []byte) bool {
+			a := &mdns.Msg{}
+			if a.Unpack(b) != nil || a.Id != q.Id {
+				return false
+			}
+			if a.Rcode != rcode || len(a.Answer) != answers {
+				t.Errorf("%s: %v", name, a)
+			}
+			return true
+		}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	b := r.b.n.Load()
+	ask("claude.ai.", mdns.RcodeSuccess, 1)
+	if r.b.n.Load() == b || !slices.Contains(*asked.Load(), "A claude.ai.") {
+		t.Errorf("the question has not gone with the service: %v", *asked.Load())
+	}
+	ask("ads.example.", mdns.RcodeNameError, 0)
+	if slices.Contains(*asked.Load(), "A ads.example.") {
+		t.Error("a server was asked about a blocked site")
 	}
 }
