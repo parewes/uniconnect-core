@@ -527,6 +527,7 @@ func (i *Instance) apply(config []byte, renew bool) (err error) {
 		return err
 	}
 	b.publish()
+	i.guard.Use(i.policyOf())
 	return nil
 }
 

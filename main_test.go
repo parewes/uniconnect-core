@@ -26,7 +26,7 @@ func TestServeCommands(t *testing.T) {
 	renew := func([]byte) error { renewed++; return nil }
 	in := "\nnonsense\nreload 1 " + path + "\r\nreload 2 " + path + "\nreload 3 " + path + "\nreload 4 " + path + ".no\nrenew 5 " + path + "\nreload 6 " + path
 	var out bytes.Buffer
-	serveCommands(strings.NewReader(in), &out, map[string]func([]byte) error{"reload": reload, "renew": renew})
+	serveCommands(strings.NewReader(in), &out, map[string]func([]byte) error{"reload": reload, "renew": renew}, nil)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	want := []string{"@reload 1 ok", "@reload 2 restart log", "@reload 3 error first line second line", "@reload 4 error ", "@reload 5 ok"}
 	if len(lines) != len(want) {

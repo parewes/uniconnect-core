@@ -9,6 +9,7 @@
 //	uniconnect-core engines -c config.json [-D dir]
 //	uniconnect-core services
 //	uniconnect-core explain -c config.json [-D dir] [--domain claude.ai] [--ip 1.2.3.4] [--port 443] [--network tcp] [--app PATH]
+//	uniconnect-core adapt -c config.json [-D dir]
 //	uniconnect-core probe -c config.json --tags a,b --url URL [--big URL] [--timeout 8s] [--parallel 3]
 //
 // Servers run on the engine of our own (package uni) if it has been tested with everything they use, otherwise on
@@ -20,11 +21,14 @@
 // Live reload (--stop-on-stdin-close only): the parent writes "reload <id> <absolute path>" to stdin and gets one line
 // on stdout: "@reload <id> ok", "@reload <id> restart <what>" (this change needs a new start; the running config is
 // untouched) or "@reload <id> error <message>" (bad config; the running config is untouched). "renew <id> <path>" does
-// the same and also reconnects to every server, changed or not.
+// the same and also reconnects to every server, changed or not. "adaptive <id>" gives "@adaptive <id> <JSON>": how the services
+// of "adaptive" are got through; "adaptive <id> <service>" looks for a way for the service first, which takes a while: other
+// commands are served meanwhile.
 package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,14 +36,18 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 
+	"github.com/parewes/uniconnect-core/v2/policyout"
+	"github.com/parewes/uniconnect-core/v2/uni/adaptive"
 	"github.com/parewes/uniconnect-core/v2/uni/route"
 	"github.com/parewes/uniconnect-core/v2/unicore"
 )
@@ -55,6 +63,8 @@ func usage() {
   uniconnect-core services         (JSON list of the services that rules can name: claude, steam, …)
   uniconnect-core explain -c config.json [-D dir] [--domain NAME] [--ip ADDRESS] [--port N] [--network tcp|udp] [--protocol tls] [--app PATH]
                                    (config of version 3: where such a connection goes, why, and who is asked for its address)
+  uniconnect-core adapt -c config.json [-D dir]
+                                   (config of version 3: finds a way for every service of "adaptive", JSON result; needs an administrator)
   uniconnect-core probe -c config.json --tags a,b --url URL [--big URL] [--timeout 8s] [--parallel 3]
                                    (unblock self-test: JSON result per outbound tag)`)
 	os.Exit(2)
@@ -159,7 +169,7 @@ func main() {
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(route.Builtin())
 		return
-	case "check", "run", "engines", "explain":
+	case "check", "run", "engines", "explain", "adapt":
 	case "probe":
 		if len(pa.tags) == 0 || pa.url == "" {
 			usage()
@@ -187,7 +197,7 @@ func main() {
 		}
 		return
 	}
-	if cmd == "probe" || cmd == "engines" || cmd == "explain" { // short-lived: no memory reclaimer, no TUN in the config
+	if cmd == "probe" || cmd == "engines" || cmd == "explain" || cmd == "adapt" { // short-lived: no memory reclaimer, no TUN in the config
 		mem.Keep = true
 	}
 	instance, err := unicore.New(unicore.Options{Config: content, Memory: mem, OldEngines: oldEngines})
@@ -207,11 +217,15 @@ func main() {
 		_ = instance.Close()
 		return
 	}
-	if cmd == "probe" {
+	if cmd == "probe" || cmd == "adapt" {
 		if err := instance.Start(); err != nil {
 			fatal(err)
 		}
-		runProbe(instance, pa)
+		if cmd == "adapt" {
+			runAdapt(instance)
+		} else {
+			runProbe(instance, pa)
+		}
 		_ = instance.Close()
 		return
 	}
@@ -221,7 +235,7 @@ func main() {
 	go func() { <-sig; stop <- struct{}{} }()
 	if stdinStop {
 		go func() {
-			serveCommands(os.Stdin, os.Stdout, map[string]func([]byte) error{"reload": instance.Reload, "renew": instance.Renew})
+			serveCommands(os.Stdin, os.Stdout, map[string]func([]byte) error{"reload": instance.Reload, "renew": instance.Renew}, instance)
 			stop <- struct{}{}
 		}()
 	}
@@ -259,9 +273,31 @@ func describe(c *route.Conn, flag, v string) (err error) {
 	return
 }
 
+// throughCore is the part of the core that gets services through without a server.
+type throughCore interface {
+	Adaptive() policyout.AdaptiveStatus
+	Adapt(ctx context.Context, service string) error
+}
+
+// runAdapt waits until the core has looked for a way for every service and prints what it has found.
+func runAdapt(core throughCore) {
+	for slices.ContainsFunc(core.Adaptive().Services, func(s adaptive.Status) bool { return s.Searching || s.At.IsZero() }) {
+		time.Sleep(200 * time.Millisecond)
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(core.Adaptive())
+}
+
 // serveCommands reads commands line by line until the parent closes the pipe. Unknown lines are ignored.
-func serveCommands(in io.Reader, out io.Writer, commands map[string]func([]byte) error) {
+func serveCommands(in io.Reader, out io.Writer, commands map[string]func([]byte) error, services throughCore) {
 	r := bufio.NewReader(in)
+	var mu sync.Mutex
+	say := func(format string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		_, _ = fmt.Fprintf(out, format, a...)
+	}
 	for {
 		line, err := r.ReadString('\n')
 		name, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
@@ -279,7 +315,23 @@ func serveCommands(in io.Reader, out io.Writer, commands map[string]func([]byte)
 			case err != nil:
 				answer = "error " + err.Error()
 			}
-			_, _ = fmt.Fprintf(out, "@reload %s %s\n", id, strings.Join(strings.Fields(answer), " "))
+			say("@reload %s %s\n", id, strings.Join(strings.Fields(answer), " "))
+		}
+		if name == "adaptive" && err == nil && services != nil {
+			id, service, _ := strings.Cut(rest, " ")
+			go func() {
+				var failed string
+				if service != "" {
+					if err := services.Adapt(context.Background(), service); err != nil {
+						failed = err.Error()
+					}
+				}
+				b, _ := json.Marshal(struct {
+					policyout.AdaptiveStatus
+					Error string `json:"error,omitempty"`
+				}{services.Adaptive(), failed})
+				say("@adaptive %s %s\n", id, b)
+			}()
 		}
 		if err != nil {
 			return

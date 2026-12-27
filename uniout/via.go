@@ -144,6 +144,8 @@ func (p *packets) ReadFrom(b []byte) (int, uni.Target, error) {
 
 func (p *packets) SetReadDeadline(t time.Time) error { return p.pc.SetReadDeadline(t) }
 
+func (p *packets) LocalAddr() net.Addr { return p.pc.LocalAddr() }
+
 func (p *packets) Close() error {
 	p.v.mu.Lock()
 	delete(p.v.open, p)

@@ -47,6 +47,8 @@ type Options struct {
 	System    string       `json:"system"`            // the DNS server that asks the system
 	Sets      string       `json:"sets,omitempty"`    // the folder with geosite-*.srs and geoip-*.srs
 	Catalog   string       `json:"catalog,omitempty"` // a file with a newer catalog of services
+
+	Adaptive *AdaptiveOptions `json:"adaptive,omitempty"`
 }
 
 func Register(registry *outbound.Registry) {
@@ -76,11 +78,15 @@ type Outbound struct {
 	resolver *dns.Resolver
 	targets  []string
 	outs     map[string]adapter.Outbound
+
+	selection *selection // nil: no adaptive services
+	guard     *Guard
 }
 
 func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag string, o Options) (adapter.Outbound, error) {
 	h := &Outbound{Adapter: outbound.NewAdapter(Type, tag, []string{N.NetworkTCP, N.NetworkUDP}, o.Outbounds), ctx: ctx, logger: logger,
-		manager: service.FromContext[adapter.OutboundManager](ctx), targets: o.Outbounds, outs: map[string]adapter.Outbound{}}
+		manager: service.FromContext[adapter.OutboundManager](ctx), targets: o.Outbounds, outs: map[string]adapter.Outbound{},
+		guard: service.PtrFromContext[Guard](ctx)}
 	known := func(name string) bool { return slices.Contains(o.Outbounds, name) }
 	lists := [][]route.Known{route.Builtin()}
 	if o.Catalog != "" {
@@ -105,7 +111,8 @@ func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag st
 			o.Route.Rules[i].Path[j] = longPath(p)
 		}
 	}
-	table, warnings, err := route.New(o.Route, route.NewCatalog(lists...), sets, known)
+	catalog := route.NewCatalog(lists...)
+	table, warnings, err := route.New(o.Route, catalog, sets, known)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +120,11 @@ func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag st
 		logger.Warn(w)
 	}
 	h.table = table
+	if o.Adaptive != nil && len(o.Adaptive.Services) > 0 {
+		if h.selection, err = newSelection(*o.Adaptive, o.Route, catalog, sets); err != nil {
+			return nil, err
+		}
+	}
 	if h.resolver, err = dns.New(o.DNS, dns.Env{Dial: h.dialer, System: h.system(o.System), RootCAs: adapter.RootPoolFromContext(ctx)}, known); err != nil {
 		return nil, err
 	}
@@ -156,7 +168,12 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 
 func (h *Outbound) References() ([]string, []string) { return h.targets, nil }
 
-func (h *Outbound) InterfaceUpdated(context.Context) { h.resolver.Reset() }
+func (h *Outbound) InterfaceUpdated(context.Context) {
+	h.resolver.Reset()
+	if h.selection != nil {
+		h.guard.networkChanged()
+	}
+}
 
 func (h *Outbound) system(tag string) func(context.Context, *mdns.Msg) (*mdns.Msg, error) {
 	manager := service.FromContext[adapter.DNSTransportManager](h.ctx)
@@ -302,6 +319,7 @@ type choice struct {
 	chain []adapter.Outbound // down to the server
 	rule  adapter.Rule
 	shown adapter.InboundContext
+	last  N.Dialer // what dials: the last of the chain, perhaps with an eye on it
 }
 
 func (h *Outbound) choose(ctx context.Context, network string, md *adapter.InboundContext) (*choice, error) {
@@ -345,8 +363,15 @@ func (h *Outbound) choose(ctx context.Context, network string, md *adapter.Inbou
 	}
 	rule := reason{d}
 	md.RouteRule, md.RouteOutbound, md.OutboundChain = rule.String(), d.Route, chain
-	c := &choice{chain: chain, rule: rule, shown: *md}
+	c := &choice{chain: chain, rule: rule, shown: *md, last: o}
 	c.shown.DestinationAddresses = resolved
+	if h.selection != nil && h.guard != nil && o.Type() == "direct" {
+		x := describe(md)
+		x.Resolved = resolved
+		if s := h.selection.service(x); s != "" {
+			c.last = h.guard.watch(o, s)
+		}
+	}
 	return c, nil
 }
 
@@ -398,7 +423,7 @@ func (h *Outbound) NewConnection(ctx context.Context, conn net.Conn, md adapter.
 		x.NewConnection(ctx, conn, md, onClose)
 		return
 	}
-	service.FromContext[adapter.ConnectionManager](h.ctx).NewConnection(ctx, last, conn, md, onClose)
+	service.FromContext[adapter.ConnectionManager](h.ctx).NewConnection(ctx, c.last, conn, md, onClose)
 }
 
 func (h *Outbound) NewPacketConnection(ctx context.Context, conn N.PacketConn, md adapter.InboundContext, onClose N.CloseHandlerFunc) {
@@ -417,7 +442,7 @@ func (h *Outbound) NewPacketConnection(ctx context.Context, conn N.PacketConn, m
 		x.NewPacketConnection(ctx, conn, md, onClose)
 		return
 	}
-	service.FromContext[adapter.ConnectionManager](h.ctx).NewPacketConnection(ctx, last, conn, md, onClose)
+	service.FromContext[adapter.ConnectionManager](h.ctx).NewPacketConnection(ctx, c.last, conn, md, onClose)
 }
 
 // DialContext and ListenPacket are for those who use the policy like any other outbound.
@@ -431,7 +456,7 @@ func (h *Outbound) dial(ctx context.Context, network string, to M.Socksaddr) (co
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return ctx, md, c.chain[len(c.chain)-1], nil
+	return ctx, md, c.last, nil
 }
 
 func (h *Outbound) DialContext(ctx context.Context, network string, to M.Socksaddr) (net.Conn, error) {

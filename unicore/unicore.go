@@ -23,6 +23,7 @@ import (
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
+	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/filemanager"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -61,6 +62,7 @@ type Instance struct {
 	closeErr  error
 	reload    *reloader // смена правил без перезапуска, см. reload.go
 	engines   *uniout.Registry
+	guard     *policyout.Guard // обход блокировок: один на всё время работы, переживает смену правил
 }
 
 // Context returns a context with every inbound, outbound, endpoint, DNS transport and service type registered.
@@ -120,7 +122,9 @@ func New(o Options) (*Instance, error) {
 		return nil, err
 	}
 	l := newLive()
+	guard := policyout.NewGuard()
 	runCtx, cancel := context.WithCancel(liveContext(ctx, l))
+	service.MustRegisterPtr(runCtx, guard)
 	instance, err := box.New(box.Options{Context: runCtx, Options: p.options})
 	if err != nil {
 		cancel()
@@ -140,7 +144,7 @@ func New(o Options) (*Instance, error) {
 		return nil, fmt.Errorf("create service: %w", err)
 	}
 	l.view.Store(first)
-	inst := &Instance{box: instance, cancel: cancel, reload: newReloader(runCtx, l, p, instance.LogFactory()), engines: engines}
+	inst := &Instance{box: instance, cancel: cancel, reload: newReloader(runCtx, l, p, instance.LogFactory()), engines: engines, guard: guard}
 	if !o.Memory.NoReclaim && !o.Memory.Keep {
 		inst.reclaimer = newReclaimer()
 	}
@@ -154,6 +158,7 @@ func (i *Instance) Start() error {
 		return fmt.Errorf("start service: %w", err)
 	}
 	i.reload.begin()
+	i.guard.Use(i.policyOf())
 	// parsing a big subscription leaves a lot of garbage behind: give it back right away
 	ReleaseMemory()
 	if i.reclaimer != nil {
@@ -168,6 +173,7 @@ func (i *Instance) Close() error {
 		if i.reclaimer != nil {
 			i.reclaimer.stop()
 		}
+		i.guard.Close()
 		i.cancel()
 		i.reload.stop()
 		i.closeErr = i.box.Close()

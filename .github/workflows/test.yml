@@ -70,6 +70,40 @@ jobs:
           case "$old" in *'"engine":"sing-box"'*) ;; *) bad=1 ;; esac
           exit $bad
 
+      # Real packets with a box on the way that blocks a site by its name. Linux: networks of their own inside of the machine.
+      - name: Own bypass, real packets (Linux)
+        if: (success() || failure()) && runner.os == 'Linux'
+        run: |
+          bad=0
+          esc() { cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
+          go test -c -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -o adaptive.test ./uni/adaptive
+          go test -c -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -o unicore.test ./unicore
+          touch /tmp/ca.pem
+          sudo unshare -n env UNICONNECT_WIRE=1 ./adaptive.test -test.v -test.timeout 10m -test.run '^TestReal' > wire.log 2>&1 || bad=1
+          sudo unshare -n env UNICONNECT_WIRE=1 SSL_CERT_FILE=/tmp/ca.pem ./unicore.test -test.v -test.timeout 10m -test.run '^TestAdaptive' > core.log 2>&1 || bad=1
+          cat wire.log core.log
+          echo "::notice title=bypass $RUNNER_OS::$(grep -hE '^ *--- |REAL' wire.log core.log | sed -E 's/^ *[a-z_]+_test\.go:[0-9]+: //' | head -n 90 | esc)"
+          if [ $bad != 0 ]; then echo "::error title=bypass $RUNNER_OS::$(grep -hE '_test\.go:[0-9]+:|^ *--- FAIL|^FAIL|^panic|^fatal error|adaptive:|^goroutine|\.go:[0-9]+' wire.log core.log | grep -v REAL | head -n 90 | esc)"; fi
+          exit $bad
+
+      # Windows: everything inside of the machine, with the driver from the release of its author.
+      - name: Own bypass, real packets (Windows)
+        if: (success() || failure()) && runner.os == 'Windows'
+        shell: bash
+        run: |
+          bad=0
+          esc() { cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
+          curl -sSfL -o "$RUNNER_TEMP/divert.zip" https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
+          mkdir -p "$RUNNER_TEMP/divert" "$RUNNER_TEMP/driver"
+          unzip -q "$RUNNER_TEMP/divert.zip" -d "$RUNNER_TEMP/divert"
+          cp "$RUNNER_TEMP"/divert/*/x64/WinDivert.dll "$RUNNER_TEMP"/divert/*/x64/WinDivert64.sys "$RUNNER_TEMP/driver/"
+          echo "::notice title=WinDivert 2.2.2-A of the author::$(cd "$RUNNER_TEMP/driver" && sha256sum WinDivert.dll WinDivert64.sys | esc)"
+          go test -c -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -o adaptive.test.exe ./uni/adaptive
+          UNICONNECT_WIRE=1 WINDIVERT_DIR="$(cygpath -w "$RUNNER_TEMP/driver")" ./adaptive.test.exe -test.v -test.timeout 10m -test.run '^TestReal' > wire.log 2>&1 || bad=1
+          cat wire.log
+          echo "::notice title=bypass $RUNNER_OS::$(grep -hE '^ *--- |REAL' wire.log | sed -E 's/^ *[a-z_]+_test\.go:[0-9]+: //' | head -n 90 | esc)"
+          if [ $bad != 0 ]; then echo "::error title=bypass $RUNNER_OS::$(grep -hE '_test\.go:[0-9]+:|^ *--- FAIL|^FAIL|^panic|^fatal error|adaptive:|^goroutine|\.go:[0-9]+' wire.log | grep -v REAL | head -n 90 | esc)"; fi
+          exit $bad
   # The same with the race detector. The servers in the tests are the old engines, and they have races of their own, so
   # only reports with our code in them count. checkptr is off: it stops Vision of sing-box, not ours.
   own-engine-race:

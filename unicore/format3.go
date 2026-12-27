@@ -8,6 +8,7 @@ package unicore
 
 import (
 	"bytes"
+	"context"
 	stdjson "encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,8 @@ type format3 struct {
 	route.Config
 	Sets    string `json:"sets"`    // the folder with lists (geosite-*.srs, geoip-*.srs)
 	Catalog string `json:"catalog"` // a file with a newer catalog of services
+
+	Adaptive *policyout.AdaptiveOptions `json:"adaptive"` // services to get through without a server
 
 	// as in sing-box
 	Inbounds     []map[string]any `json:"inbounds"`
@@ -223,6 +226,7 @@ func (f *format3) parts() (map[string]any, error) {
 		add(r.Route)
 		programs = programs || len(r.App)+len(r.Path)+len(r.Service) > 0
 	}
+	programs = programs || f.Adaptive != nil && len(f.Adaptive.Services) > 0
 	for _, p := range f.DNS.Profiles {
 		add(p.Via)
 	}
@@ -235,6 +239,9 @@ func (f *format3) parts() (map[string]any, error) {
 	}
 	if f.Catalog != "" {
 		policy["catalog"] = f.Catalog
+	}
+	if f.Adaptive != nil {
+		policy["adaptive"] = f.Adaptive
 	}
 	outbounds = append(outbounds, m{"type": "direct", "tag": route.Direct}, policy)
 	tun := slices.ContainsFunc(f.Inbounds, func(x m) bool { return strings.EqualFold(str(x, "type"), "tun") })
@@ -268,6 +275,14 @@ func (f *format3) parts() (map[string]any, error) {
 func (i *Instance) policyOf() *policyout.Outbound {
 	p, _ := i.reload.live.view.Load().byTag[tagPolicy].(*policyout.Outbound)
 	return p
+}
+
+// Adaptive says how the services of "adaptive" are got through at the moment.
+func (i *Instance) Adaptive() policyout.AdaptiveStatus { return i.guard.Status() }
+
+// Adapt looks for a way for a service now, without waiting for connections to fail. It takes up to a minute and a half.
+func (i *Instance) Adapt(ctx context.Context, service string) error {
+	return i.guard.Pick(ctx, service)
 }
 
 // Explain says where a connection would go and why, for a config of version 3. Nothing is dialed.
