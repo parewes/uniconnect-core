@@ -146,6 +146,8 @@ uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-li
 uniconnect-core check -c config.json
 uniconnect-core protocols
 uniconnect-core engines -c config.json
+uniconnect-core services
+uniconnect-core explain -c config.json --domain claude.ai
 uniconnect-core version
 ```
 
@@ -155,6 +157,10 @@ so the TUN adapter is removed in time.
 A server runs on the engine of UniConnect itself (package `uni`) if everything it uses has been tested there, otherwise
 on sing-box, Xray or mihomo. `engines` shows which server runs on what and why; `--old-engines` keeps all of them on the
 old ones. What has been tested: [docs/STATUS.md](docs/STATUS.md).
+
+A config with `"version": 3` says what is wanted (`claude` goes through this server and has this DNS) and leaves the order of the
+rules to the core; `explain` says where a connection would go and why, `services` lists what rules can name. The format:
+[docs/FORMAT3.md](docs/FORMAT3.md) (in Russian).
 
 | System | File |
 |---|---|
