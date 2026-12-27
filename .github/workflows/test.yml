@@ -71,20 +71,33 @@ jobs:
           case "$old" in *'"engine":"sing-box"'*) ;; *) bad=1 ;; esac
           exit $bad
 
-      # The only server of ShadowsocksR is the one of its authors, in Python. A fixed commit, only on this machine.
-      - name: ShadowsocksR
+      # The programs of the authors of the protocols: fixed versions with fixed sums, only on this machine, nothing secret here.
+      - name: Servers of the authors
         if: (success() || failure()) && runner.os == 'Linux'
         run: |
           bad=0
           esc() { cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
-          git init -q /tmp/ssr
-          git -C /tmp/ssr fetch -q --depth 1 https://github.com/shadowsocksrr/shadowsocksr b365980a82d7309f4ed368c6bd958ee080cdd37b
-          git -C /tmp/ssr checkout -q FETCH_HEAD
+          d=/tmp/servers; mkdir -p $d/x
+          get() { # name of the program, sha256, link
+            curl -sSfL --retry 3 -o "$d/x/archive" "$3"
+            if ! echo "$2  $d/x/archive" | sha256sum -c - ; then echo "::error title=$1::another file: $(sha256sum "$d/x/archive")"; return 1; fi
+            mkdir -p "$d/x/$1"; tar -xf "$d/x/archive" -C "$d/x/$1"
+            f=$(find "$d/x/$1" -type f -name "$1*" -size +1M | head -n 1); install -m 755 "$f" "$d/$1"
+          }
+          gh=https://github.com
+          get v2ray-plugin f326c48a0f91f8ab536a864c6a2dba6b587ea1df537b2c43af0bfb7922ed05c4 $gh/shadowsocks/v2ray-plugin/releases/download/v1.5.0/v2ray-plugin-linux-amd64-v1.5.0.tar.gz || bad=1
+          get gost-plugin 0000000000000000000000000000000000000000000000000000000000000000 $gh/maskedeken/gost-plugin/releases/download/v1.6.3/gost-plugin-linux-amd64-v1.6.3%40af4809e646.tar.gz || bad=1
+          get caddy c273dc07dd79c5919f97639cbdcb559d40ce90475dbd8aac80641b0a8c8065ff $gh/klzgrad/forwardproxy/releases/download/v2.11.7-naive2/caddy-forwardproxy-naive.tar.xz || bad=1
+          get sudoku 60d7332cce3e7487d05b053a59e34d757e0aec9641739a16b97a550d13dfb876 $gh/SUDOKU-ASCII/sudoku/releases/download/v0.5.2-2/sudoku-linux-amd64.tar.gz || bad=1
+          get trusttunnel_endpoint 29fd330eafab37eb8ab668dcbd57aa8f99b46e26b268e5dc9b416a483fadca97 $gh/TrustTunnel/TrustTunnel/releases/download/v1.3.1/trusttunnel-v1.3.1-linux-x86_64.tar.gz || bad=1
+          git init -q $d/ssr
+          git -C $d/ssr fetch -q --depth 1 $gh/shadowsocksrr/shadowsocksr b365980a82d7309f4ed368c6bd958ee080cdd37b
+          git -C $d/ssr checkout -q FETCH_HEAD
           ldconfig -p | grep -q libsodium || sudo apt-get install -y -q libsodium23
-          UNICONNECT_SSR=/tmp/ssr go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 8m -v -run '^TestShadowsocksR$' ./unicore > ssr.log 2>&1 || bad=1
-          cat ssr.log
-          echo "::notice title=ssr $RUNNER_OS::$(python3 --version)%0A$(grep -E '^ *--- (PASS|FAIL|SKIP)' ssr.log | esc)"
-          if [ $bad != 0 ]; then echo "::error title=ssr $RUNNER_OS::$(grep -vE '^ *--- PASS|^=== ' ssr.log | head -n 90 | esc)"; fi
+          UNICONNECT_SERVERS=$d go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 10m -v -run '^(TestRealServers|TestShadowsocksR)$' ./unicore > real.log 2>&1 || bad=1
+          cat real.log
+          echo "::notice title=servers of the authors::$(ls $d | tr '\n' ' ')%0A$(grep -E '^ *--- (PASS|FAIL|SKIP)' real.log | esc)"
+          if [ $bad != 0 ]; then echo "::error title=servers of the authors::$(grep -vE '^ *--- PASS|^=== ' real.log | head -n 120 | esc)"; fi
           exit $bad
       # Real packets with a box on the way that blocks a site by its name. Linux: networks of their own inside of the machine.
       - name: Own bypass, real packets (Linux)
