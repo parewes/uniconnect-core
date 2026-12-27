@@ -238,7 +238,16 @@ func (g *Guard) start(h *Outbound) error {
 	}
 	x.picker = adaptive.NewPicker(x.engine, adaptive.Env{Try: prober.Try, Network: func() string { return x.network.Load().(string) }, Control: open,
 		Log: func(s string) { h.logger.Info(s) }}, adaptive.OpenStore(state), h.selection.services, g.limits)
-	go func() { _ = x.engine.Run(x.wire) }()
+	go func() {
+		err := x.engine.Run(x.wire)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.on == x { // nobody has stopped it
+			g.problem = "adaptive: packets are not caught any more: " + err.Error()
+			h.logger.Warn(g.problem)
+			g.stop()
+		}
+	}()
 	g.on = x
 	x.picker.Enter()
 	return nil

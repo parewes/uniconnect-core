@@ -2,14 +2,12 @@ package adaptive
 
 import (
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -177,8 +175,3 @@ func (d *divert) Close() error {
 	})
 	return nil
 }
-
-func (a *address) interfaceIndex() uint32 { return binary.LittleEndian.Uint32(a.data[:]) }
-
-// DriverHere says whether the files of the driver are in the folder and are the right ones.
-func DriverHere(dir string) error { return checkDriver(strings.TrimSpace(dir)) }

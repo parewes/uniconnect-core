@@ -254,6 +254,3 @@ func (w *queue) Close() error {
 	})
 	return nil
 }
-
-// DriverHere: nothing is needed but the kernel.
-func DriverHere(string) error { return nil }

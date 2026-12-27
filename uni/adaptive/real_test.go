@@ -494,3 +494,87 @@ func TestRealVoice(t *testing.T) {
 		t.Errorf("%q", b)
 	}
 }
+
+// Packets inside of a machine never meet a network card, a router or the server of a big site. So every strategy also goes
+// to real sites that nobody blocks here: they have to open as always.
+func TestOutside(t *testing.T) {
+	if os.Getenv("UNICONNECT_OUTSIDE") == "" {
+		t.Skip("only on a machine made for tests")
+	}
+	w, err := OpenWire(WireOptions{Driver: os.Getenv("WINDIVERT_DIR")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine()
+	done := make(chan struct{})
+	go func() { defer close(done); _ = e.Run(w) }()
+	defer func() { _ = w.Close(); <-done }()
+	p := &Prober{Direct: &uni.Direct{}}
+	try := func(site string, how *Strategy) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		ctx, stop := context.WithCancelCause(ctx)
+		defer stop(nil)
+		var port uint16
+		err := p.Try(ctx, Web, "https://"+site+"/", func(n string, local uint16) {
+			port = local
+			e.test(n, local, "svc", how, func() { stop(errUnfit) })
+		})
+		e.Forget("tcp", port)
+		if err != nil && context.Cause(ctx) == errUnfit {
+			return errUnfit
+		}
+		return err
+	}
+	var sites []string
+	for _, site := range []string{"www.microsoft.com", "discord.com", "www.google.com", "github.com", "www.wikipedia.org", "www.roblox.com"} {
+		if err := try(site, nil); err != nil {
+			t.Logf("REAL %s does not open from here at all: %v", site, err)
+			continue
+		}
+		sites = append(sites, site)
+	}
+	parts := []Strategy{
+		{ID: "split 2", Cut: &Cut{Kind: cutSplit, At: []string{"2"}}},
+		{ID: "split 2 again", Cut: &Cut{Kind: cutSplit, At: []string{"2"}}},
+		{ID: "split 100", Cut: &Cut{Kind: cutSplit, At: []string{"100"}}},
+		{ID: "split 100 id 0", Cut: &Cut{Kind: cutSplit, At: []string{"100"}, ZeroID: true}},
+		{ID: "split 700", Cut: &Cut{Kind: cutSplit, At: []string{"700"}}},
+		{ID: "disorder 100", Cut: &Cut{Kind: cutDisorder, At: []string{"100"}}},
+		{ID: "overlap id 0", Cut: &Cut{Kind: cutSplit, At: []string{"1"}, Overlap: 681, Host: decoyHost, ZeroID: true}},
+		{ID: "overlap at 2", Cut: &Cut{Kind: cutSplit, At: []string{"2"}, Overlap: 652, Host: decoyHost}},
+		{ID: "one old fake", Fakes: []Fake{{Host: decoyHost, Repeat: 1, Fool: old}}},
+		{ID: "one old empty", Fakes: []Fake{{Repeat: 1, Fool: old}}},
+		{ID: "fake, only seq", Fakes: []Fake{{Host: decoyHost, Repeat: 1, Fool: Fool{Seq: 10000}}}},
+		{ID: "fake, only ack", Fakes: []Fake{{Host: decoyHost, Repeat: 1, Fool: Fool{Seq: 10000, Ack: 1}}}},
+	}
+	for _, s := range append(slices.Clone(tcpStrategies), parts...) {
+		var mu sync.Mutex
+		var good, bad []string
+		var wg sync.WaitGroup
+		unfit := false
+		for _, site := range sites {
+			wg.Go(func() {
+				err := try(site, &s)
+				mu.Lock()
+				defer mu.Unlock()
+				switch err {
+				case nil:
+					good = append(good, site)
+				case errUnfit:
+					unfit = true
+				default:
+					bad = append(bad, site)
+				}
+			})
+		}
+		wg.Wait()
+		slices.Sort(good)
+		slices.Sort(bad)
+		if unfit {
+			t.Logf("REAL %-15s does not suit", s.ID)
+			continue
+		}
+		t.Logf("REAL %-15s opens %d of %d, spoils %v", s.ID, len(good), len(sites), bad)
+	}
+}
