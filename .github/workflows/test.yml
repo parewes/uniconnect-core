@@ -81,6 +81,10 @@ jobs:
           touch /tmp/ca.pem
           sudo unshare -n env UNICONNECT_WIRE=1 ./adaptive.test -test.v -test.timeout 10m -test.run '^TestReal' > wire.log 2>&1 || bad=1
           sudo unshare -n env UNICONNECT_WIRE=1 SSL_CERT_FILE=/tmp/ca.pem ./unicore.test -test.v -test.timeout 10m -test.run '^TestAdaptive' > core.log 2>&1 || bad=1
+          echo '{"version":3,"default":"direct","services":[{"id":"discord","route":"direct"}],"adaptive":{"services":["discord"]}}' > adapt.json
+          sudo ./core.bin adapt -c adapt.json > adapt.out 2> adapt.err || bad=1
+          echo "::notice title=command adapt::$(tr -d ' \r\n' < adapt.out | cut -c1-900)%0A$(tail -n 3 adapt.err | esc)"
+          grep -q '"on": true' adapt.out || bad=1
           sudo env UNICONNECT_OUTSIDE=1 ./adaptive.test -test.v -test.timeout 8m -test.run '^TestOutside$' > outside.log 2>&1 || bad=1
           cat wire.log core.log outside.log
           echo "::notice title=bypass $RUNNER_OS::$(grep -hE '^ *--- |REAL' wire.log core.log | sed -E 's/^ *[a-z_]+_test\.go:[0-9]+: //' | head -n 90 | esc)"

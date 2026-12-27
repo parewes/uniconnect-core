@@ -45,6 +45,21 @@ func localPort(c any) uint16 {
 	return 0
 }
 
+// linger says how long the system goes on after Close: 0 not at all, -1 as usual.
+func linger(c any, seconds int) {
+	for {
+		if x, ok := c.(interface{ SetLinger(int) error }); ok {
+			_ = x.SetLinger(seconds)
+			return
+		}
+		w, ok := c.(interface{ Upstream() any })
+		if !ok {
+			return
+		}
+		c = w.Upstream()
+	}
+}
+
 // Try opens a link; see Env.
 func (p *Prober) Try(ctx context.Context, part, link string, test func(network string, port uint16)) error {
 	u, err := url.Parse(link)
@@ -86,13 +101,8 @@ func (p *Prober) Try(ctx context.Context, part, link string, test func(network s
 	if err != nil {
 		return err
 	}
-	good := false
-	defer func() {
-		if x, ok := c.(interface{ SetLinger(int) error }); ok && !good {
-			_ = x.SetLinger(0) // at once: otherwise the system goes on sending what does not get through
-		}
-		_ = c.Close()
-	}()
+	defer c.Close()
+	linger(c, 0) // whoever closes it after a failure: the system must not go on sending what does not get through
 	local := localPort(c)
 	if local == 0 {
 		return errors.New("the connection has no local port")
@@ -122,7 +132,7 @@ func (p *Prober) Try(ctx context.Context, part, link string, test func(network s
 	if n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, enough)); err != nil && n < enough {
 		return fmt.Errorf("it stops after %d bytes: %w", n, err)
 	}
-	good = true
+	linger(c, -1)
 	return nil
 }
 
