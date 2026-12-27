@@ -1,0 +1,337 @@
+package importer
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/parewes/uniconnect-core/v2/uni/config"
+	"github.com/parewes/uniconnect-core/v2/uni/stream"
+)
+
+// Xray reads the servers of a config of Xray: {"outbounds": […], "routing": {"balancers": […]}, …}. id names the result:
+// the first server, or the balancer if there is one.
+func Xray(raw []byte, id string) (*Result, error) {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("decode config: %w", err)
+	}
+	r := &Result{}
+	n := newNode(m, id, r)
+	if b := n.sub("routing").objects("balancers"); len(b) > 0 && m["balancer"] == nil {
+		m["balancer"] = b[0].m
+		if len(b) > 1 {
+			r.warn("%s: only the first of %d balancers is used", id, len(b))
+		}
+	}
+	for _, k := range []string{"log", "inbounds", "dns", "policy", "stats", "api", "routing", "remarks", "meta"} { // not about servers
+		delete(m, k)
+	}
+	r.xrayGroup(newNode(m, id, r))
+	return r, nil
+}
+
+// xrayGroup reads {"outbounds": […], "balancer": {…}, "observatory": {…}}: what the outbound type "xray" has.
+func (r *Result) xrayGroup(n *node) {
+	defer n.own()
+	n.skip("type", "tag", "log_level", "unblock", "detour")
+	balancer := n.sub("balancer")
+	list := n.objects("outbounds")
+	id := func(tag string) string { return n.path + "/" + tag }
+	main := "" // without a balancer the first server has the name of the whole
+	ids := map[string]string{}
+	var tags []string
+	for i, o := range list {
+		tag := first(o.text("tag"), fmt.Sprintf("node%d", i))
+		ids[tag] = id(tag)
+		if balancer == nil && main == "" && !service(o.text("protocol")) {
+			main, ids[tag] = tag, n.path
+		}
+		tags = append(tags, tag)
+	}
+	known := map[string]bool{}
+	for i, o := range list {
+		if service(o.text("protocol")) {
+			if via := o.sub("streamSettings").sub("sockopt"); via != nil || o.sub("settings").find("fragment", "noises") != nil {
+				r.warn("%s: %s with fragmentation or noise is not in the new engine yet", n.path, tags[i])
+			}
+			continue
+		}
+		s, via, err := xray(o)
+		if via != "" {
+			if s.Via = ids[via]; s.Via == "" {
+				err = errors.Join(err, fmt.Errorf("it goes through %q, which is not here", via))
+			}
+		}
+		o.path = ids[tags[i]]
+		before := len(r.Servers)
+		r.add(o, s, err)
+		known[tags[i]] = len(r.Servers) > before
+	}
+	if balancer != nil {
+		g := config.Group{ID: n.path, Type: "random"}
+		balancer.skip("tag")
+		strategy := balancer.sub("strategy")
+		switch strings.ToLower(strategy.text("type")) {
+		case "leastping":
+			g.Type = "urltest"
+		case "leastload":
+			g.Type = "least-load"
+		case "roundrobin":
+			g.Type = "round-robin"
+		}
+		for _, prefix := range balancer.list("selector") {
+			for _, tag := range tags {
+				if strings.HasPrefix(tag, prefix) && known[tag] && !has(g.Members, ids[tag]) {
+					g.Members = append(g.Members, ids[tag])
+				}
+			}
+		}
+		if f := balancer.text("fallbackTag"); known[f] {
+			g.Default = ids[f]
+		}
+		if o := n.sub("observatory"); o != nil { // how to measure
+			g.URL, g.Interval = o.text("probeUrl", "probeURL"), o.text("probeInterval")
+			o.skip("subjectSelector", "enableConcurrency")
+		}
+		if o := n.sub("burstObservatory"); o != nil {
+			o.skip("subjectSelector")
+			p := o.sub("pingConfig")
+			g.URL, g.Interval = first(g.URL, p.text("destination")), first(g.Interval, p.text("interval"))
+			p.skip("timeout", "sampling", "connectivity")
+		}
+		balancer.unread()
+		if len(g.Members) == 0 {
+			r.warn("%s: no servers are left in the group", n.path)
+			return
+		}
+		r.Groups = append(r.Groups, g)
+	}
+}
+
+func has(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// service outbounds are not servers.
+func service(protocol string) bool {
+	switch strings.ToLower(protocol) {
+	case "freedom", "direct", "blackhole", "block", "dns", "loopback":
+		return true
+	}
+	return false
+}
+
+// xray reads one outbound; via is the tag of the one it goes through.
+func xray(n *node) (s config.Server, via string, err error) {
+	n.skip("tag", "sendThrough", "targetStrategy")
+	if mux := n.sub("mux"); mux != nil { // Xray itself ignores it now
+		mux.skip("enabled", "concurrency", "xudpConcurrency", "xudpProxyUDP443")
+	}
+	st := n.sub("settings")
+	// the nested form of older versions
+	server, user := st, st
+	if l := st.objects("vnext", "servers"); len(l) > 0 {
+		server, user = l[0], l[0]
+		if u := l[0].objects("users"); len(u) > 0 {
+			user = u[0]
+		}
+	}
+	s = config.Server{Address: server.text("address"), Port: server.port("port")}
+	user.skip("level", "email", "alterId", "seed", "testpre", "testseed")
+	server.skip("level", "email")
+	if m := first2(st.sub("multiplex"), user.sub("multiplex")); m != nil {
+		n.r.warn("%s: multiplexing is not in the new engine yet, connections will be separate", n.path)
+		m.skip("concurrency", "xudpConcurrency", "maxInnerConns", "xudpMaxInnerConns", "xudpProxyUDP443", "maxReuseTimes", "xudpMaxReuseTimes")
+	}
+	switch p := strings.ToLower(n.text("protocol")); p {
+	case "vless":
+		s.Protocol, s.UUID, s.Flow, s.Encryption = config.VLESS, user.text("id"), user.text("flow"), user.text("encryption")
+		if s.Encryption != "" && s.Encryption != "none" {
+			err = errors.New("VLESS encryption is not in the new engine yet")
+		}
+	case "vmess":
+		s.Protocol, s.UUID, s.Security = config.VMess, user.text("id"), user.text("security")
+	case "trojan":
+		s.Protocol, s.Password = config.Trojan, user.text("password")
+	case "shadowsocks":
+		s.Protocol, s.Method, s.Password = config.Shadowsocks, user.text("method"), user.text("password")
+		user.skip("uot", "UoTVersion")
+	case "socks", "http":
+		s.Protocol, s.Username, s.Password = p, user.text("user"), user.text("pass")
+	case "wireguard":
+		s.Protocol = config.WireGuardP
+		w := &config.WireGuard{PrivateKey: st.text("secretKey"), Addresses: st.list("address"), MTU: st.whole("mtu")}
+		common := reserved(st.find("reserved"))
+		st.skip("workers", "noKernelTun", "domainStrategy")
+		for _, p := range st.objects("peers") {
+			host, port := split(p.text("endpoint"))
+			w.Peers = append(w.Peers, config.Peer{Address: host, Port: port, PublicKey: p.text("publicKey"), PreSharedKey: p.text("preSharedKey"),
+				AllowedIPs: p.list("allowedIPs"), Keepalive: p.whole("keepAlive"), Reserved: common})
+		}
+		s.WireGuard, s.Address, s.Port = w, "", 0
+	default:
+		return s, "", fmt.Errorf("%s: %w", p, errUnsupported)
+	}
+	if err != nil {
+		return
+	}
+	stream := n.sub("streamSettings")
+	if ps := n.sub("proxySettings"); ps != nil {
+		via = ps.text("tag")
+		ps.skip("transportLayer")
+	}
+	if o := stream.sub("sockopt"); o != nil {
+		via = first(o.text("dialerProxy"), via)
+		o.skip("mark", "interface", "tcpFastOpen", "tcpMptcp", "tcpKeepAliveInterval", "tcpKeepAliveIdle", "domainStrategy", "tproxy", "happyEyeballs")
+	}
+	s.TLS, s.Transport, err = xrayStream(stream)
+	if s.Transport != nil && s.Protocol == config.WireGuardP {
+		s.Transport = nil
+	}
+	return
+}
+
+func first2(a, b *node) *node {
+	if a != nil {
+		return a
+	}
+	return b
+}
+
+func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
+	if n == nil {
+		return
+	}
+	switch s := strings.ToLower(n.text("security")); s {
+	case "", "none":
+	case "tls":
+		t = &config.TLS{}
+		if c := n.sub("tlsSettings"); c != nil {
+			t.ServerName, t.ALPN, t.Fingerprint, t.Insecure = c.text("serverName"), c.list("alpn"), c.text("fingerprint"), c.yes("allowInsecure")
+			if t.Fingerprint == "unsafe" { // that is how Xray calls Go's own TLS
+				t.Fingerprint = ""
+			}
+			if t.Pins, err = pins(c.list("pinnedPeerCertSha256", "pinnedPeerCertificateSha256")); err != nil {
+				return
+			}
+			c.skip("minVersion", "maxVersion", "cipherSuites", "enableSessionResumption", "disableSystemRoot", "curvePreferences", "show")
+			if c.text("echConfigList") != "" {
+				return nil, nil, errors.New("ECH is not in the new engine yet")
+			}
+		}
+	case "reality":
+		c := n.sub("realitySettings")
+		t = &config.TLS{ServerName: c.text("serverName"), Fingerprint: first(c.text("fingerprint"), "chrome"),
+			Reality: &config.Reality{Key: c.text("publicKey", "password"), ShortID: c.text("shortId"), SpiderX: c.text("spiderX"), MLDSA65: c.text("mldsa65Verify")}}
+		c.skip("show")
+	default:
+		return nil, nil, fmt.Errorf("unknown security %q", s)
+	}
+	if n.find("finalmask") != nil {
+		return nil, nil, errors.New("finalmask is not in the new engine yet")
+	}
+	tr = &config.Transport{}
+	switch network := strings.ToLower(first(n.text("network"), "tcp")); network {
+	case "tcp", "raw":
+		if h := n.sub("tcpSettings", "rawSettings").sub("header"); h != nil && h.text("type") != "" && h.text("type") != "none" {
+			return nil, nil, errors.New("TCP with an HTTP header is not in the new engine yet")
+		}
+		tr = nil
+	case "ws", "websocket":
+		c := n.sub("wsSettings")
+		tr.Type, tr.Path = "ws", c.text("path")
+		host, headers := c.headers("headers")
+		tr.Host, tr.Headers = first(c.text("host"), host), headers
+		tr.EarlyData, tr.EarlyDataHeader = c.whole("maxEarlyData"), c.text("earlyDataHeaderName")
+		c.skip("acceptProxyProtocol", "heartbeatPeriod")
+	case "httpupgrade":
+		c := n.sub("httpupgradeSettings")
+		tr.Type, tr.Path = "httpupgrade", c.text("path")
+		host, headers := c.headers("headers")
+		tr.Host, tr.Headers = first(c.text("host"), host), headers
+		c.skip("acceptProxyProtocol")
+	case "grpc", "gun":
+		c := n.sub("grpcSettings", "gunSettings")
+		tr.Type, tr.ServiceName, tr.MultiMode, tr.Host = "grpc", c.text("serviceName"), c.yes("multiMode"), c.text("authority")
+		c.skip("idle_timeout", "health_check_timeout", "permit_without_stream", "initial_windows_size", "user_agent")
+	case "h2", "http":
+		c := n.sub("httpSettings")
+		tr.Type, tr.Path = "http", c.text("path")
+		if l := c.list("host"); len(l) > 0 {
+			tr.Host = l[0]
+		}
+		c.skip("read_idle_timeout", "health_check_timeout", "method")
+	case "xhttp", "splithttp":
+		err = xhttp(n.sub("xhttpSettings", "splithttpSettings"), tr)
+	default:
+		return nil, nil, fmt.Errorf("the transport %s is not in the new engine yet", network)
+	}
+	return
+}
+
+func xhttp(c *node, tr *config.Transport) error {
+	tr.Type = "xhttp"
+	if c == nil {
+		return nil
+	}
+	tr.Path, tr.Host = c.text("path"), c.text("host")
+	mode := c.text("mode")
+	if e := c.sub("extra"); e != nil { // "extra" has everything but these three
+		e.skip("path", "host", "mode")
+		c = e
+	}
+	_, tr.Headers = c.headers("headers")
+	raw, err := json.Marshal(c.m)
+	if err != nil {
+		return err
+	}
+	tr.XHTTP = &stream.XHTTP{}
+	if err := json.Unmarshal(raw, tr.XHTTP); err != nil {
+		return fmt.Errorf("xhttp: %w", err)
+	}
+	tr.XHTTP.Mode = mode
+	c.skip("xPaddingBytes", "xPaddingObfsMode", "xPaddingKey", "xPaddingHeader", "xPaddingPlacement", "xPaddingMethod", "uplinkHTTPMethod",
+		"sessionIDPlacement", "sessionIDKey", "sessionIDTable", "sessionIDLength", "seqPlacement", "seqKey", "uplinkDataPlacement", "uplinkDataKey",
+		"uplinkChunkSize", "noGRPCHeader", "scMaxEachPostBytes", "scMinPostsIntervalMs", "xmux",
+		"noSSEHeader", "scMaxBufferedPosts", "scStreamUpServerSecs", "serverMaxHeaderBytes") // the last four are for servers
+	if d := c.sub("downloadSettings"); d != nil {
+		down := &config.Download{Address: d.text("address"), Port: d.port("port")}
+		if down.TLS, down.Transport, err = xrayStream(d); err != nil {
+			return fmt.Errorf("downloadSettings: %w", err)
+		}
+		if down.Transport == nil {
+			return errors.New("downloadSettings: the transport must be xhttp")
+		}
+		if o := d.sub("sockopt"); o != nil {
+			o.skip("penetrate")
+		}
+		tr.Download = down
+	}
+	return nil
+}
+
+// pins: hex, with or without colons, or base64.
+func pins(list []string) ([]string, error) {
+	var out []string
+	for _, item := range list {
+		for _, p := range strings.Split(item, "~") {
+			b, err := hex.DecodeString(strings.ReplaceAll(p, ":", ""))
+			if err != nil {
+				b, err = config.Base64(p)
+			}
+			if err != nil || len(b) != 32 {
+				return nil, fmt.Errorf("bad certificate hash %q", p)
+			}
+			out = append(out, hex.EncodeToString(b))
+		}
+	}
+	return out, nil
+}

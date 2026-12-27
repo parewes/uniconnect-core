@@ -16,11 +16,15 @@ import (
 	"time"
 
 	"github.com/parewes/uniconnect-core/v2/uni"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/anytls"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/hysteria2"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/proxy"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/ss"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/trojan"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/tuic"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/vless"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/vmess"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/wg"
 	"github.com/parewes/uniconnect-core/v2/uni/stream"
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 )
@@ -61,9 +65,16 @@ func TestNativeEngine(t *testing.T) {
 			in("shadowsocks", "ss-old", obj{"method": "aes-256-gcm", "password": e2ePass}),
 			in("shadowsocks", "ss-128", obj{"method": "2022-blake3-aes-128-gcm", "password": e2eSS128}),
 			in("shadowsocks", "ss-chacha", obj{"method": "2022-blake3-chacha20-poly1305", "password": ss256}),
+			in("hysteria2", "hy2", obj{"users": []any{obj{"password": e2ePass}}, "tls": e.serverTLS("h3")}),
+			in("hysteria2", "hy2-obfs", obj{"users": []any{obj{"password": e2ePass}}, "tls": e.serverTLS("h3"), "obfs": obj{"type": "salamander", "password": "o"}}),
+			in("hysteria2", "hy2-gecko", obj{"users": []any{obj{"password": e2ePass}}, "tls": e.serverTLS("h3"), "obfs": obj{"type": "gecko", "password": "o"}}),
+			in("tuic", "tuic", obj{"users": []any{obj{"uuid": e2eUUID, "password": e2ePass}}, "congestion_control": "bbr", "tls": e.serverTLS("h3")}),
+			in("anytls", "anytls", obj{"users": []any{obj{"name": "u", "password": e2ePass}}, "tls": e.serverTLS()}),
 			in("socks", "socks", obj{"users": []any{obj{"username": "u", "password": e2ePass}}}),
 			in("http", "http", obj{"users": []any{obj{"username": "u", "password": e2ePass}}}),
 		},
+		"endpoints": []any{obj{"type": "wireguard", "tag": "wg-srv", "system": false, "address": []string{"10.77.0.1/32"}, "private_key": e.wgSrvPriv, "listen_port": int(at("wg").Port),
+			"peers": []any{obj{"public_key": e.wgCliPub, "allowed_ips": []string{"10.77.0.2/32"}}}}},
 		"outbounds": []any{obj{"type": "direct", "tag": "direct"}},
 	})
 
@@ -114,6 +125,24 @@ func TestNativeEngine(t *testing.T) {
 		}
 	}
 	const vision = "xtls-rprx-vision"
+	hy := func(tag string, more func(*hysteria2.Config)) func() (uni.Outbound, error) {
+		return func() (uni.Outbound, error) {
+			c := hysteria2.Config{Server: at(tag), Password: e2ePass, TLS: *plainTLS()}
+			if more != nil {
+				more(&c)
+			}
+			return hysteria2.New(c, direct)
+		}
+	}
+	tu := func(more func(*tuic.Config)) func() (uni.Outbound, error) {
+		return func() (uni.Outbound, error) {
+			c := tuic.Config{Server: at("tuic"), ID: e2eUUID, Password: e2ePass, TLS: *plainTLS()}
+			if more != nil {
+				more(&c)
+			}
+			return tuic.New(c, direct)
+		}
+	}
 	for _, c := range []struct {
 		name string
 		make func() (uni.Outbound, error)
@@ -153,6 +182,25 @@ func TestNativeEngine(t *testing.T) {
 		{"http", func() (uni.Outbound, error) {
 			return proxy.NewHTTP(proxy.Config{Server: at("http"), Username: "u", Password: e2ePass}, direct)
 		}, false},
+		{"hysteria2", hy("hy2", nil), true},
+		{"hysteria2-brutal", hy("hy2", func(c *hysteria2.Config) { c.Up, c.Down = 50e6, 50e6 }), true},
+		{"hysteria2-chrome", hy("hy2", func(c *hysteria2.Config) { c.TLS.Fingerprint = "chrome" }), true},
+		{"hysteria2-port-list", hy("hy2", func(c *hysteria2.Config) { c.Ports = []string{fmt.Sprint(c.Server.Port)} }), true},
+		{"hysteria2-salamander", hy("hy2-obfs", func(c *hysteria2.Config) { c.Obfs, c.ObfsPassword = "salamander", "o" }), true},
+		{"hysteria2-gecko", hy("hy2-gecko", func(c *hysteria2.Config) { c.Obfs, c.ObfsPassword = "gecko", "o" }), true},
+		{"tuic", tu(nil), true},
+		{"tuic-bbr-udp-streams", tu(func(c *tuic.Config) { c.Congestion, c.UDPStreams = "bbr", true }), true},
+		{"tuic-0rtt", tu(func(c *tuic.Config) { c.EarlyData = true }), true},
+		{"anytls", func() (uni.Outbound, error) {
+			return anytls.New(anytls.Config{Server: at("anytls"), Password: e2ePass, Stream: stream.Config{TLS: chrome()}}, direct)
+		}, true},
+		{"chain: hysteria2 through shadowsocks", func() (uni.Outbound, error) {
+			first, err := shadow("ss-128", "2022-blake3-aes-128-gcm", e2eSS128)()
+			if err != nil {
+				return nil, err
+			}
+			return hysteria2.New(hysteria2.Config{Server: at("hy2"), Password: e2ePass, TLS: *plainTLS()}, first)
+		}, true},
 		{"chain: trojan through vless-reality", func() (uni.Outbound, error) {
 			first, err := vl("vless-reality", vision, stream.Config{TLS: real()})()
 			if err != nil {
@@ -174,6 +222,28 @@ func TestNativeEngine(t *testing.T) {
 		})
 	}
 
+	t.Run("wireguard", func(t *testing.T) { // the server turns its own address in the tunnel into 127.0.0.1
+		o, err := wg.New(wg.Config{PrivateKey: e.wgCliPriv, Addresses: []string{"10.77.0.2/32"}, Peers: []wg.Peer{{Server: at("wg"), PublicKey: e.wgSrvPub}}}, direct)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer o.Close()
+		nativeHTTP(t, e, o, "10.77.0.1")
+		nativeUDP(t, o, uni.NewTarget("10.77.0.1", uint16(e.udpPort)))
+	})
+	t.Run("hysteria2 with a wrong password", func(t *testing.T) {
+		o, err := hysteria2.New(hysteria2.Config{Server: at("hy2"), Password: "wrong", TLS: *plainTLS()}, direct)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer o.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if c, err := o.DialTCP(ctx, uni.NewTarget("127.0.0.1", uint16(e.httpPort))); err == nil {
+			_ = c.Close()
+			t.Fatal("connected")
+		}
+	})
 	t.Run("reality with a wrong key", func(t *testing.T) {
 		bad := real()
 		bad.Reality.PublicKey = bytes.Clone(key)
@@ -196,6 +266,11 @@ func TestNativeEngine(t *testing.T) {
 // HTTP connection, where the transport has one.
 func nativeTCP(t *testing.T, e *e2eEnv, o uni.Outbound) {
 	t.Helper()
+	nativeHTTP(t, e, o, "127.0.0.1")
+}
+
+func nativeHTTP(t *testing.T, e *e2eEnv, o uni.Outbound, host string) {
+	t.Helper()
 	cl := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			to, err := uni.ParseTarget(addr)
@@ -207,7 +282,7 @@ func nativeTCP(t *testing.T, e *e2eEnv, o uni.Outbound) {
 			return o.DialTCP(ctx, to)
 		}}}
 	for i := 0; i < 2; i++ {
-		resp, err := cl.Get(fmt.Sprintf("http://127.0.0.1:%d/body", e.httpPort))
+		resp, err := cl.Get(fmt.Sprintf("http://%s:%d/body", host, e.httpPort))
 		if err != nil {
 			t.Fatalf("tcp: %v", err)
 		}

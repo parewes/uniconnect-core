@@ -6,6 +6,14 @@ files concerned name the source at the top.
 
 * Xray-core, https://github.com/XTLS/Xray-core, MPL-2.0
   REALITY client, XTLS Vision, XHTTP, browser headers, naming of gRPC methods.
+* Hysteria, https://github.com/apernet/hysteria, MIT
+  Brutal and BBR congestion control (BBR by way of Xray-core; it comes from quic-go and Chromium).
+* sing-quic, https://github.com/SagerNet/sing-quic, GPL-3.0
+  Salamander and Gecko, framing of Hysteria 2 and TUIC.
+* sing-anytls, https://github.com/anytls/sing-anytls, GPL-3.0
+  Sessions and padding of AnyTLS.
+* sing-wireguard, https://github.com/MetaCubeX/sing-wireguard, GPL-3.0
+  The network stack under WireGuard.
 * sing-vmess, https://github.com/SagerNet/sing-vmess, GPL-3.0
   VMess, XUDP, details of Vision.
 
