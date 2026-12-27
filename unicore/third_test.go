@@ -176,6 +176,8 @@ type thirdCase struct {
 	half bool // one side may end while the other goes on
 	bad  bool // the server must not let it in
 	via  uni.Dialer
+	// again: it also has to come back after the network has broken everything that was open
+	again bool
 }
 
 // TestThirdStage checks the less common protocols against servers of others. What the client gets has come through the
@@ -335,18 +337,18 @@ func TestThirdStage(t *testing.T) {
 	var cases []thirdCase
 	add := func(c thirdCase) { cases = append(cases, c) }
 
-	add(thirdCase{name: "ssh password", from: sb("ssh", sshPort, obj{"user": "u", "password": e2ePass, "host_key": hostKey}), half: true})
+	add(thirdCase{name: "ssh password", again: true, from: sb("ssh", sshPort, obj{"user": "u", "password": e2ePass, "host_key": hostKey}), half: true})
 	add(thirdCase{name: "ssh key", from: sb("ssh", sshPort, obj{"user": "u", "private_key": pemKey, "private_key_passphrase": "phrase"})})
 	add(thirdCase{name: "ssh clash", from: clash("ssh", sshPort, obj{"username": "u", "password": e2ePass, "host-key": []string{hostKey}})})
 	add(thirdCase{name: "ssh another host key", from: sb("ssh", sshPort, obj{"user": "u", "password": e2ePass, "host_key": otherKey}), bad: true})
 	add(thirdCase{name: "ssh wrong password", from: sb("ssh", sshPort, obj{"user": "u", "password": "no"}), bad: true})
 
 	add(thirdCase{name: "snell 4 sing-box", from: sb("snell", tcp("snell5"), obj{"version": 4, "psk": long}), udp: true})
-	add(thirdCase{name: "snell 4 sing-box reuse", from: sb("snell", tcp("snell5"), obj{"version": 4, "psk": long, "reuse": true}), udp: true})
+	add(thirdCase{name: "snell 4 sing-box reuse", again: true, from: sb("snell", tcp("snell5"), obj{"version": 4, "psk": long, "reuse": true}), udp: true})
 	add(thirdCase{name: "snell 4 sing-box http", from: sb("snell", tcp("snell5-http"), obj{"version": 4, "psk": long, "obfs_mode": "http"})})
 	add(thirdCase{name: "snell 4 sing-box tls", from: sb("snell", tcp("snell5-tls"), obj{"version": 4, "psk": long, "obfs_mode": "tls", "obfs_host": "example.com"})})
 	add(thirdCase{name: "snell 6 sing-box", from: sb("snell", tcp("snell6"), obj{"version": 6, "psk": long}), udp: true})
-	add(thirdCase{name: "snell 6 sing-box reuse", from: sb("snell", tcp("snell6"), obj{"version": 6, "psk": long, "reuse": true}), udp: true})
+	add(thirdCase{name: "snell 6 sing-box reuse", again: true, from: sb("snell", tcp("snell6"), obj{"version": 6, "psk": long, "reuse": true}), udp: true})
 	for _, v := range []int{1, 2, 3, 4} {
 		add(thirdCase{name: fmt.Sprintf("snell %d mihomo", v), from: clash("snell", tcp(fmt.Sprintf("m-snell%d", v)), obj{"psk": long, "version": v}), udp: v > 2})
 	}
@@ -360,7 +362,7 @@ func TestThirdStage(t *testing.T) {
 	x, front = through(tcp("stls2"), 2, utls())
 	add(thirdCase{name: "shadowtls 2", from: x, more: front})
 	x, front = through(tcp("stls3"), 3, utls())
-	add(thirdCase{name: "shadowtls 3", from: x, more: front})
+	add(thirdCase{name: "shadowtls 3", again: true, from: x, more: front})
 	x, front = through(tcp("stls3"), 3, clientTLS())
 	front[0]["password"] = "wrong"
 	add(thirdCase{name: "shadowtls 3 wrong password", from: x, more: front, bad: true})
@@ -378,31 +380,59 @@ func TestThirdStage(t *testing.T) {
 	add(thirdCase{name: "shadowsocks udp over tcp", from: sb("shadowsocks", tcp("ss"), obj{"method": "2022-blake3-aes-128-gcm", "password": e2eSS128, "udp_over_tcp": true}), udp: true})
 
 	for _, transport := range []string{"tcp", "udp"} {
-		add(thirdCase{name: "mieru " + transport, from: clash("mieru", port["m-mieru-"+transport], obj{"transport": map[string]string{"tcp": "TCP", "udp": "UDP"}[transport], "username": "u", "password": e2ePass}), udp: true})
+		add(thirdCase{name: "mieru " + transport, again: true, from: clash("mieru", port["m-mieru-"+transport], obj{"transport": map[string]string{"tcp": "TCP", "udp": "UDP"}[transport], "username": "u", "password": e2ePass}), udp: true})
 	}
 	add(thirdCase{name: "mieru no wait", from: clash("mieru", tcp("m-mieru-tcp"), obj{"transport": "TCP", "username": "u", "password": e2ePass, "handshake-mode": "HANDSHAKE_NO_WAIT", "multiplexing": "MULTIPLEXING_HIGH"}), udp: true})
 	add(thirdCase{name: "mieru range", from: clash("mieru", 0, obj{"port-range": fmt.Sprintf("%d-%d", tcp("m-mieru-tcp"), tcp("m-mieru-tcp")), "transport": "TCP", "username": "u", "password": e2ePass}), udp: true})
 	add(thirdCase{name: "mieru link", link: fmt.Sprintf("mierus://u:%s@127.0.0.1?port=%d&protocol=TCP#x", e2ePass, tcp("m-mieru-tcp"))})
 
-	add(thirdCase{name: "sudoku", from: clash("sudoku", tcp("m-sudoku"), obj{"key": "a key"}), udp: true})
+	add(thirdCase{name: "sudoku", again: true, from: clash("sudoku", tcp("m-sudoku"), obj{"key": "a key"}), udp: true})
 	add(thirdCase{name: "sudoku ascii", from: clash("sudoku", tcp("m-sudoku-ascii"), obj{"key": "a key", "table-type": "prefer_ascii", "aead-method": "aes-128-gcm", "http-mask": false}), udp: true})
 	add(thirdCase{name: "sudoku packed", from: clash("sudoku", tcp("m-sudoku-packed"), obj{"key": "a key", "table-type": "up_ascii_down_entropy", "enable-pure-downlink": false, "path-root": "root", "padding-min": 0, "padding-max": 5}), udp: true})
 	add(thirdCase{name: "sudoku custom tables", from: clash("sudoku", tcp("m-sudoku-custom"), obj{"key": "a key", "custom-tables": []string{"xpxvvpvv", "vxpvxvvp"}}), udp: true})
 	add(thirdCase{name: "sudoku wrong key", from: clash("sudoku", tcp("m-sudoku"), obj{"key": "another key"}), bad: true})
 
-	add(thirdCase{name: "naive", from: sb("naive", tcp("naive"), obj{"username": "u", "password": e2ePass, "tls": utls(), "udp_over_tcp": true}), udp: true, half: true})
-	add(thirdCase{name: "naive quic", from: sb("naive", udp("naive-quic"), obj{"username": "u", "password": e2ePass, "tls": clientTLS(), "quic": true, "udp_over_tcp": true}), udp: true})
+	add(thirdCase{name: "naive", again: true, from: sb("naive", tcp("naive"), obj{"username": "u", "password": e2ePass, "tls": utls(), "udp_over_tcp": true}), udp: true, half: true})
+	add(thirdCase{name: "naive quic", again: true, from: sb("naive", udp("naive-quic"), obj{"username": "u", "password": e2ePass, "tls": clientTLS(), "quic": true, "udp_over_tcp": true}), udp: true})
 	add(thirdCase{name: "naive wrong password", from: sb("naive", tcp("naive"), obj{"username": "u", "password": "no", "tls": clientTLS()}), bad: true})
 
-	add(thirdCase{name: "trusttunnel", from: clash("trusttunnel", tcp("m-trust"), obj{"username": "u", "password": e2ePass, "sni": "test.local", "skip-cert-verify": true, "client-fingerprint": "chrome"}), udp: true})
-	add(thirdCase{name: "trusttunnel quic", from: clash("trusttunnel", tcp("m-trust"), obj{"username": "u", "password": e2ePass, "sni": "test.local", "skip-cert-verify": true, "quic": true}), udp: true})
+	add(thirdCase{name: "trusttunnel", again: true, from: clash("trusttunnel", tcp("m-trust"), obj{"username": "u", "password": e2ePass, "sni": "test.local", "skip-cert-verify": true, "client-fingerprint": "chrome"}), udp: true})
+	add(thirdCase{name: "trusttunnel quic", again: true, from: clash("trusttunnel", tcp("m-trust"), obj{"username": "u", "password": e2ePass, "sni": "test.local", "skip-cert-verify": true, "quic": true}), udp: true})
 
-	add(thirdCase{name: "hysteria 1", from: sb("hysteria", udp("hy1"), obj{"auth_str": e2ePass, "up_mbps": 500, "down_mbps": 500, "tls": clientTLS("hysteria")}), udp: true, half: true})
+	add(thirdCase{name: "hysteria 1", again: true, from: sb("hysteria", udp("hy1"), obj{"auth_str": e2ePass, "up_mbps": 500, "down_mbps": 500, "tls": clientTLS("hysteria")}), udp: true, half: true})
 	add(thirdCase{name: "hysteria 1 obfs", from: clash("hysteria", udp("hy1-obfs"), obj{"auth-str": e2ePass, "up": "500 Mbps", "down": "500 Mbps", "obfs": "o", "sni": "test.local", "skip-cert-verify": true}), udp: true})
 	add(thirdCase{name: "hysteria 1 wrong password", from: sb("hysteria", udp("hy1"), obj{"auth_str": "no", "up_mbps": 500, "down_mbps": 500, "tls": clientTLS("hysteria")}), bad: true})
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { runThird(t, e, c) })
+	}
+	for _, c := range cases {
+		if !c.again {
+			continue
+		}
+		t.Run("reconnect: "+c.name, func(t *testing.T) {
+			via := &cutter{}
+			c.via = via
+			set, id := thirdSet(t, c)
+			defer set.Close()
+			o, err := set.Outbound(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 4; i++ {
+				for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+					if err = nativeGet(e, o, "127.0.0.1"); err == nil {
+						break
+					}
+					if time.Now().After(end) {
+						t.Fatalf("connection %d: %v", i+1, err)
+					}
+				}
+				if n := via.cut(); n == 0 {
+					t.Fatalf("connection %d: nothing was opened", i+1)
+				}
+			}
+		})
 	}
 	t.Run("hysteria 1 changes ports", func(t *testing.T) {
 		via := &mapper{to: uint16(udp("hy1")), ports: map[uint16]bool{}}
