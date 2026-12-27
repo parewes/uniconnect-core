@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,6 +41,18 @@ type adaptiveRig struct {
 	forumLink string
 }
 
+// adaptiveCertificate is one for all tests: a process reads the certificates it trusts only once.
+var adaptiveCertificate = sync.OnceValues(func() (tls.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	c := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		DNSNames: []string{"media.forum.example", "free.example", "claude.ai"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, c, c, &key.PublicKey, key)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, err
+})
+
 func newAdaptiveRig(t *testing.T) *adaptiveRig {
 	t.Helper()
 	if os.Getenv("UNICONNECT_WIRE") == "" {
@@ -50,17 +63,11 @@ func newAdaptiveRig(t *testing.T) *adaptiveRig {
 	dir := t.TempDir()
 	r.ca, r.state = filepath.Join(dir, "ca.pem"), filepath.Join(dir, "adaptive.json")
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	made, err := adaptiveCertificate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
-		DNSNames: []string{"media.forum.example", "free.example", "claude.ai"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
-	der, err := x509.CreateCertificate(rand.Reader, c, c, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pemCert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	pemCert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: made.Certificate[0]})
 	if err := os.WriteFile(r.ca, pemCert, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +78,7 @@ func newAdaptiveRig(t *testing.T) *adaptiveRig {
 	if first == "" {
 		t.Fatal("SSL_CERT_FILE has to name a file that this test may write")
 	}
-	old, _ := os.ReadFile(first)
-	if err := os.WriteFile(first, append(old, pemCert...), 0o644); err != nil {
+	if err := os.WriteFile(first, pemCert, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -81,7 +87,7 @@ func newAdaptiveRig(t *testing.T) *adaptiveRig {
 		if err != nil {
 			return err
 		}
-		s := &http.Server{TLSConfig: &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}},
+		s := &http.Server{TLSConfig: &tls.Config{Certificates: []tls.Certificate{made}},
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprintf(w, "hello from %s", r.Host) })}
 		go func() { _ = s.ServeTLS(l, "", "") }()
 		t.Cleanup(func() { _ = s.Close() })

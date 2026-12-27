@@ -18,9 +18,10 @@ import (
 )
 
 // Windows lets nobody change packets but a driver signed by Microsoft or by a certificate it trusts. This is the only thing
-// taken ready-made: WinDivert 2.2.2 by basil00 (LGPL-3 or GPL-2). Both files are checked before they are used.
+// taken ready-made: WinDivert 2.2.2 by basil00 (LGPL-3 or GPL-2). Both files are checked before they are used:
+// the sums are those of WinDivert-2.2.2-A.zip from https://github.com/basil00/WinDivert/releases.
 var driverFiles = map[string]string{
-	"WinDivert.dll":   "16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0",
+	"WinDivert.dll":   "c1e060ee19444a259b2162f8af0f3fe8c4428a1c6f694dce20de194ac8d7d9a2",
 	"WinDivert64.sys": "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2",
 }
 
@@ -59,7 +60,7 @@ func checkDriver(dir string) error {
 			return fmt.Errorf("adaptive: the driver is not here: %w", err)
 		}
 		if got := sha256.Sum256(b); hex.EncodeToString(got[:]) != want {
-			return fmt.Errorf("adaptive: %s is not the one of WinDivert 2.2.2, it is not loaded", name)
+			return fmt.Errorf("adaptive: %s is not the one from WinDivert-2.2.2-A of its author, it is not loaded", name)
 		}
 	}
 	return nil

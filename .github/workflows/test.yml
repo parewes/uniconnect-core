@@ -97,6 +97,9 @@ jobs:
           $x64 = Split-Path (Get-ChildItem $dir -Recurse -Filter WinDivert64.sys | Select-Object -First 1).FullName
           "WINDIVERT_DIR=$x64" | Out-File $env:GITHUB_ENV -Append
           $sums = 'WinDivert.dll', 'WinDivert64.sys' | ForEach-Object { "$_ " + (Get-FileHash (Join-Path $x64 $_) -Algorithm SHA256).Hash.ToLower() }
+          foreach ($link in 'https://github.com/bol-van/zapret-win-bundle/raw/master/zapret-winws/WinDivert.dll', 'https://github.com/bol-van/zapret-win-bundle/raw/master/zapret-winws/WinDivert64.sys', 'https://github.com/Flowseal/zapret-discord-youtube/raw/main/bin/WinDivert.dll', 'https://github.com/Flowseal/zapret-discord-youtube/raw/main/bin/WinDivert64.sys') {
+            try { Invoke-WebRequest $link -OutFile other.bin; $sums += "$link " + (Get-FileHash other.bin -Algorithm SHA256).Hash.ToLower() } catch { $sums += "$link $($_.Exception.Message)" }
+          }
           $signer = (Get-AuthenticodeSignature (Join-Path $x64 'WinDivert64.sys')).SignerCertificate.Subject
           "::notice title=driver of the author::$($sums -join '%0A')%0A$signer"
       - name: Own bypass, real packets (Windows)
