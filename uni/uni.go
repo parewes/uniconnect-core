@@ -75,6 +75,10 @@ type Outbound interface {
 	Close() error
 }
 
+// Resetter is an Outbound that keeps connections to its server. Reset drops them, the next use opens new ones; what the
+// outbound remembers about the server stays.
+type Resetter interface{ Reset() }
+
 // PacketConn is net.PacketConn with Targets: a UDP peer behind a proxy may be known only by its name.
 type PacketConn interface {
 	ReadFrom(p []byte) (n int, from Target, err error)

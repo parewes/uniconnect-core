@@ -176,6 +176,13 @@ func (c *HeadConn) Read(p []byte) (int, error) {
 	return c.Conn.Read(p)
 }
 
+func (c *HeadConn) CloseWrite() error {
+	if _, err := c.Write(nil); err != nil { // the header, if it is still here
+		return err
+	}
+	return CloseWrite(c.Conn)
+}
+
 func (c *HeadConn) Close() error {
 	c.timer.Stop()
 	return c.Conn.Close()

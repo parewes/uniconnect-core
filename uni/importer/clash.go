@@ -37,7 +37,10 @@ func split(s string) (string, uint16) {
 func (r *Result) clash(n *node) (s config.Server, err error) {
 	s = config.Server{Address: n.text("server"), Port: n.port("port"), UUID: n.text("uuid"), Password: n.text("password"), Username: n.text("username"),
 		Via: n.text("dialer-proxy")}
-	n.skip("name", "tfo", "fast-open", "mptcp", "ip-version", "interface-name", "routing-mark", "udp")
+	n.skip("name", "tfo", "fast-open", "mptcp", "udp")
+	if v := n.text("ip-version"); v != "" && v != "dual" {
+		r.warn("%s.ip-version is not supported and has no effect", n.path)
+	}
 	if m := n.sub("smux"); m != nil && m.yes("enabled") {
 		r.warn("%s: multiplexing is not in the new engine yet, connections will be separate", n.path)
 		m.skip("protocol", "max-connections", "min-streams", "max-streams", "padding", "statistic", "only-tcp", "brutal-opts")
@@ -66,7 +69,9 @@ func (r *Result) clash(n *node) (s config.Server, err error) {
 		s.PlainUDP = r.encoding(n)
 	case "vmess":
 		s.Protocol, s.Security, s.PlainUDP = config.VMess, n.text("cipher"), r.encoding(n)
-		n.skip("alterId", "global-padding", "authenticated-length")
+		if n.whole("alterId") > 0 {
+			r.warn("%s: alterId is ignored, servers accept only the AEAD header", n.path)
+		}
 	case "trojan":
 		s.Protocol, secure = config.Trojan, true
 		if o := n.sub("ss-opts"); o != nil && o.yes("enabled") {
@@ -77,12 +82,11 @@ func (r *Result) clash(n *node) (s config.Server, err error) {
 		if p := n.text("plugin"); p != "" {
 			return s, fmt.Errorf("the plugin %s is not in the new engine yet", p)
 		}
-		n.skip("plugin-opts", "udp-over-tcp", "udp-over-tcp-version")
+		n.skip("plugin-opts", "udp-over-tcp-version")
 	case "socks5":
 		s.Protocol = config.SOCKS
 	case "http":
 		s.Protocol = config.HTTP
-		n.skip("headers")
 	case "hysteria2", "hy2":
 		s.Protocol, secure = config.Hysteria, true
 		h := &config.Hysteria2{Obfs: n.text("obfs"), ObfsPassword: n.text("obfs-password"), GeckoMin: n.whole("obfs-min-packet-size"),

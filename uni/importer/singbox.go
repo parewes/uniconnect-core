@@ -122,7 +122,8 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		s.Flow, s.Security = n.text("flow"), n.text("security")
 		switch e := n.text("packet_encoding"); e {
 		case "", "xudp":
-			s.PlainUDP = typ == "vmess" && e == ""
+			_, set := n.m["packet_encoding"] // VLESS without the field has XUDP, with an empty one it has not
+			s.PlainUDP = e == "" && (typ == "vmess" || set)
 		default:
 			n.r.warn("%s: packet encoding %s is replaced with plain UDP", n.path, e)
 			s.PlainUDP = true
@@ -130,7 +131,6 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		if n.whole("alter_id") > 0 {
 			n.r.warn("%s: alter_id is ignored, servers accept only the AEAD header", n.path)
 		}
-		n.skip("global_padding", "authenticated_length")
 	case "trojan":
 		s.Protocol = config.Trojan
 	case "shadowsocks":
@@ -138,7 +138,7 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		if p := n.text("plugin"); p != "" {
 			return s, fmt.Errorf("the plugin %s is not in the new engine yet", p)
 		}
-		n.skip("plugin_opts")
+		n.skip("plugin_opts") // nothing without a plugin
 	case "socks":
 		s.Protocol = config.SOCKS
 		if v := n.text("version"); v != "" && v != "5" {
@@ -155,6 +155,9 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 			h.Obfs, h.ObfsPassword, h.GeckoMin, h.GeckoMax = o.text("type"), o.text("password"), o.whole("min_packet_size"), o.whole("max_packet_size")
 		}
 		s.Hysteria2 = h
+		if !n.yes("disable_chrome_parrot") && h.Obfs == "" && s.TLS != nil && s.TLS.Fingerprint == "" {
+			s.TLS.Fingerprint = "chrome" // sing-box does so unless told not to
+		}
 	case "tuic":
 		s.Protocol = config.Tuic
 		s.TUIC = &config.TUIC{Congestion: n.text("congestion_control"), UDPStreams: n.text("udp_relay_mode") == "quic", EarlyData: n.yes("zero_rtt_handshake"),
@@ -202,7 +205,6 @@ func singboxTLS(n *node) (*config.TLS, error) {
 	if e := n.sub("ech"); e != nil && e.yes("enabled") {
 		return nil, errors.New("ECH is not in the new engine yet")
 	}
-	n.skip("min_version", "max_version", "disable_sni")
 	return t, nil
 }
 
@@ -225,7 +227,7 @@ func singboxTransport(n *node) (*config.Transport, error) {
 		t.ServiceName = n.text("service_name")
 		n.skip("idle_timeout", "ping_timeout", "permit_without_stream")
 	case "http":
-		n.skip("method", "idle_timeout", "ping_timeout")
+		n.skip("idle_timeout", "ping_timeout")
 	case "httpupgrade":
 	default:
 		return nil, fmt.Errorf("the transport %s is not in the new engine yet", t.Type)

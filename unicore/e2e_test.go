@@ -252,8 +252,13 @@ func clientTLS(alpn ...string) obj {
 
 func startCore(t *testing.T, cfg obj) *Instance {
 	t.Helper()
+	return startCoreOn(t, cfg, false)
+}
+
+func startCoreOn(t *testing.T, cfg obj, oldEngines bool) *Instance {
+	t.Helper()
 	raw, _ := json.Marshal(cfg)
-	inst, err := New(Options{Config: raw, Memory: MemoryOptions{Keep: true}})
+	inst, err := New(Options{Config: raw, Memory: MemoryOptions{Keep: true}, OldEngines: oldEngines})
 	if err != nil {
 		t.Fatalf("new core: %v\n%s", err, raw)
 	}
@@ -321,7 +326,15 @@ func hasType(_ string, typ string) bool {
 	return true
 }
 
-func TestE2EProtocols(t *testing.T) {
+// Every case goes twice: the way the core chooses the engine, and with everything on sing-box, Xray and mihomo.
+func TestE2EProtocols(t *testing.T)           { e2eProtocols(t, false) }
+func TestE2EProtocolsOldEngines(t *testing.T) { e2eProtocols(t, true) }
+
+// oldOnly are the cases the engine of our own cannot take yet.
+var oldOnly = map[string]bool{"singbox/hysteria": true, "singbox/snell-v4": true, "singbox/wireguard": true, "singbox/openvpn": true, "singbox/naive": true,
+	"xray/vless-balancer": true, "clash/hysteria": true, "clash/snell-v5": true, "clash/openvpn": true}
+
+func e2eProtocols(t *testing.T, oldEngines bool) {
 	if testing.Short() {
 		t.Skip("e2e")
 	}
@@ -548,7 +561,21 @@ func TestE2EProtocols(t *testing.T) {
 			"route":     obj{"rules": rules, "final": "direct", "default_domain_resolver": "loc"},
 		}
 	}
-	client := startCore(t, config(obj{"type": "local", "tag": "loc"}))
+	client := startCoreOn(t, config(obj{"type": "local", "tag": "loc"}), oldEngines)
+	engines := func() {
+		t.Helper()
+		on := map[string]ServerEngine{}
+		for _, s := range client.Engines() {
+			on[s.Tag] = s
+		}
+		for _, c := range cases {
+			tag, _ := c.out["tag"].(string)
+			if s, ok := on[tag]; ok && (s.Engine == "uniconnect") != (!oldEngines && !oldOnly[c.name]) {
+				t.Errorf("%s runs on %s (%s)", c.name, s.Engine, s.Why)
+			}
+		}
+	}
+	engines()
 	check := func(prefix string) {
 		for _, c := range cases {
 			e.checkCase(t, prefix+c.name, c, ports[c.name])
@@ -572,6 +599,7 @@ func TestE2EProtocols(t *testing.T) {
 			t.Errorf("%s was not rebuilt", tag)
 		}
 	}
+	engines()
 	check("after-reload/")
 }
 

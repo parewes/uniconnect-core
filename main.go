@@ -2,11 +2,15 @@
 // WireGuard, OpenVPN, OpenConnect, NaiveProxy…), Xray-core ("type": "xray") and mihomo ("type": "clash")
 // in one process. The core itself lives in the unicore package; this is the command line:
 //
-//	uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N]
+//	uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N] [--old-engines]
 //	uniconnect-core check -c config.json [-D dir]
 //	uniconnect-core version
 //	uniconnect-core protocols
+//	uniconnect-core engines -c config.json [-D dir]
 //	uniconnect-core probe -c config.json --tags a,b --url URL [--big URL] [--timeout 8s] [--parallel 3]
+//
+// Servers run on the engine of our own (package uni) if it has been tested with everything they use, otherwise on
+// sing-box, Xray or mihomo. "engines" shows which is which, --old-engines keeps all of them on the old ones.
 //
 // Stop: Ctrl+C, SIGTERM or closing stdin (--stop-on-stdin-close): Windows cannot send signals to a child,
 // and a killed process does not remove its TUN adapter in time.
@@ -38,10 +42,12 @@ import (
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N] [--no-reclaim]
+  uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N] [--no-reclaim] [--old-engines]
   uniconnect-core check -c config.json [-D dir]
   uniconnect-core version
   uniconnect-core protocols        (JSON list of every client protocol in this build)
+  uniconnect-core engines -c config.json [-D dir]
+                                   (JSON list of the servers: which engine each one runs on and why)
   uniconnect-core probe -c config.json --tags a,b --url URL [--big URL] [--timeout 8s] [--parallel 3]
                                    (unblock self-test: JSON result per outbound tag)`)
 	os.Exit(2)
@@ -53,7 +59,7 @@ func main() {
 	}
 	cmd := os.Args[1]
 	var cfgPath, dir string
-	stdinStop := false
+	stdinStop, oldEngines := false, false
 	var mem unicore.MemoryOptions
 	var pa probeArgs
 	intArg := func(i *int) int {
@@ -81,6 +87,8 @@ func main() {
 			}
 		case "--stop-on-stdin-close":
 			stdinStop = true
+		case "--old-engines":
+			oldEngines = true
 		case "--memory-limit":
 			mem.LimitMiB = intArg(&i)
 		case "--gc-percent":
@@ -129,7 +137,7 @@ func main() {
 		fmt.Println(unicore.Version())
 		fmt.Println("Environment:", unicore.Environment())
 		return
-	case "check", "run":
+	case "check", "run", "engines":
 	case "probe":
 		if len(pa.tags) == 0 || pa.url == "" {
 			usage()
@@ -157,12 +165,19 @@ func main() {
 		}
 		return
 	}
-	if cmd == "probe" { // short-lived: no memory reclaimer, no TUN in the config
+	if cmd == "probe" || cmd == "engines" { // short-lived: no memory reclaimer, no TUN in the config
 		mem.Keep = true
 	}
-	instance, err := unicore.New(unicore.Options{Config: content, Memory: mem})
+	instance, err := unicore.New(unicore.Options{Config: content, Memory: mem, OldEngines: oldEngines})
 	if err != nil {
 		fatal(err)
+	}
+	if cmd == "engines" { // nothing is started
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(instance.Engines())
+		_ = instance.Close()
+		return
 	}
 	if cmd == "probe" {
 		if err := instance.Start(); err != nil {

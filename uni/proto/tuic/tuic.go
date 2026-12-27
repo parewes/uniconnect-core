@@ -196,6 +196,7 @@ func (t *client) ListenUDP(ctx context.Context, _ uni.Target) (uni.PacketConn, e
 }
 
 func (t *client) Close() error { return t.shared.Close() }
+func (t *client) Reset()       { t.shared.Reset() }
 
 // ---------- UDP ----------
 

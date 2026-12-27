@@ -279,3 +279,4 @@ func (h *client) ListenUDP(ctx context.Context, _ uni.Target) (uni.PacketConn, e
 }
 
 func (h *client) Close() error { return h.shared.Close() }
+func (h *client) Reset()       { h.shared.Reset() }

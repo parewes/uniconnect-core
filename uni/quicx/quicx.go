@@ -152,6 +152,8 @@ func (s *streamConn) Write(p []byte) (int, error) {
 func (s *streamConn) LocalAddr() net.Addr  { return s.c.LocalAddr() }
 func (s *streamConn) RemoteAddr() net.Addr { return s.c.RemoteAddr() }
 
+func (s *streamConn) CloseWrite() error { return s.Stream.Close() }
+
 func (s *streamConn) Close() error {
 	s.CancelRead(0)
 	err := s.Stream.Close()
@@ -257,15 +259,23 @@ func (s *Shared[S]) open(ctx context.Context, a *attempt[S]) {
 }
 
 func (s *Shared[S]) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.Reset()
+	return nil
+}
+
+// Reset closes the session, or stops opening it. The next Get opens a new one.
+func (s *Shared[S]) Reset() {
 	var none S
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.closed = true
 	if s.pending != nil {
 		s.pending.cancel()
 	}
 	if s.current != none {
-		return s.current.Close()
+		_ = s.current.Close()
+		s.current = none
 	}
-	return nil
 }

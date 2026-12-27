@@ -4,6 +4,7 @@ package config
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -165,6 +166,17 @@ type Env struct {
 	Direct uni.Dialer
 	// Resolve is for the names inside of IP tunnels; nil: the resolver of the system.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// RootCAs are trusted instead of those of the system; nil: those of the system.
+	RootCAs *x509.CertPool
+}
+
+func (e Env) trust(s *stream.Config) {
+	if s.TLS != nil {
+		s.TLS.RootCAs = e.RootCAs
+	}
+	if s.XHTTP != nil && s.XHTTP.Download != nil {
+		e.trust(s.XHTTP.Download)
+	}
 }
 
 // Base64 decodes any of the four kinds: panels do not agree on one.
@@ -244,6 +256,7 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	if err != nil {
 		return nil, err
 	}
+	env.trust(&st)
 	over := tlsx.Config{} // protocols with a TLS of their own
 	if st.TLS != nil {
 		over = *st.TLS

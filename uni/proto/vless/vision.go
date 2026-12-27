@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
+	"github.com/parewes/uniconnect-core/v2/uni/wire"
 )
 
 const (
@@ -313,3 +314,12 @@ func recordEnd(b []byte, skip int, typ byte) (end, left int, last byte) {
 }
 
 func (c *visionConn) Close() error { return c.raw.Close() }
+
+func (c *visionConn) CloseWrite() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.rawWrites {
+		return wire.CloseWrite(c.raw)
+	}
+	return wire.CloseWrite(c.Conn)
+}

@@ -3,6 +3,7 @@ package wire
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"time"
 )
@@ -28,6 +29,17 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 		c.r = nil
 	}
 	return c.Conn.Read(p)
+}
+
+func (c *bufferedConn) CloseWrite() error { return CloseWrite(c.Conn) }
+
+// CloseWrite tells the other side that nothing more will be written, while reading goes on. Not every protocol has a way
+// to say that: then the error is errors.ErrUnsupported and nothing has happened.
+func CloseWrite(c net.Conn) error {
+	if w, ok := c.(interface{ CloseWrite() error }); ok {
+		return w.CloseWrite()
+	}
+	return errors.ErrUnsupported
 }
 
 // Handshake runs f, which talks over c, and interrupts it when ctx ends. On an error c is closed.

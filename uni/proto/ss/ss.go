@@ -275,6 +275,13 @@ func (c *streamConn) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (c *streamConn) CloseWrite() error {
+	if _, err := c.Write(nil); err != nil {
+		return err
+	}
+	return wire.CloseWrite(c.Conn)
+}
+
 // first is the salt, the address and the first data.
 func (c *streamConn) first(p []byte) ([]byte, error) {
 	c.salt = make([]byte, c.s.method.key)

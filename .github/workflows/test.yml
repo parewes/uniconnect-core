@@ -48,8 +48,9 @@ jobs:
             details=$(grep -E '_test\.go:[0-9]+:|^ *--- FAIL|^FAIL|^panic|^fatal error|cannot|undefined' "$name.log" | head -n 90 | esc || true)
             if [ -n "$details" ]; then echo "::error title=$name::$details"; fi
           }
-          run units ./uni/...
+          run units ./uni/... ./uniout/...
           run servers -run '^TestNativeEngine$' ./unicore
+          run program -run '^(TestEngineChoice|TestE2EProtocols|TestE2EProtocolsOldEngines|TestReload.*|TestRenew)$' ./unicore
           exit $bad
 
   # The same with the race detector. The servers in the tests are the old engines, and they have races of their own, so
@@ -66,11 +67,13 @@ jobs:
           GORACE: log_path=/tmp/race history_size=3
         run: |
           esc() { cut -c1-260 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
-          go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v ./uni/... > units.log 2>&1 || true
+          go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v ./uni/... ./uniout/... > units.log 2>&1 || true
           go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v -run '^TestNativeEngine$' ./unicore > servers.log 2>&1 || true
-          cat units.log servers.log
+          # the whole program: only races count here, the rest of it is tested above
+          go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v -run '^(TestE2EProtocols|TestReload.*|TestRenew)$' ./unicore > program.log 2>&1 || true
+          cat units.log servers.log program.log
           cat /tmp/race.* > all.txt 2>/dev/null || touch all.txt
-          awk 'BEGIN{RS="==================\n"} /WARNING: DATA RACE/ && /uniconnect-core\/uni\// {printf "%s==================\n", $0}' all.txt > ours.txt
+          awk 'BEGIN{RS="==================\n"} /WARNING: DATA RACE/ && /uniconnect-core\/(uni|uniout)\// {printf "%s==================\n", $0}' all.txt > ours.txt
           total=$(grep -c 'WARNING: DATA RACE' all.txt || true); ours=$(grep -c 'WARNING: DATA RACE' ours.txt || true)
           # a race fails the test it happens in, so this also catches what the filter above would miss
           errors=''

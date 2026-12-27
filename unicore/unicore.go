@@ -1,6 +1,7 @@
 // Package unicore is UniConnect Core: one engine for proxy clients. It runs the protocols of
 // sing-box, Xray-core and mihomo side by side in one process and one TUN, configured by one JSON
-// document (the sing-box format plus the outbound types "xray", "clash" and "dnstt").
+// document (the sing-box format plus the outbound types "xray", "clash" and "dnstt"). Servers that the engine of
+// our own (package uni) has been tested with run on it, whatever type they have in the config.
 //
 //	inst, err := unicore.New(unicore.Options{Config: configJSON, Directory: dataDir})
 //	if err != nil { ... }        // the config is wrong
@@ -30,6 +31,7 @@ import (
 	"github.com/parewes/uniconnect-core/v2/clashout"
 	"github.com/parewes/uniconnect-core/v2/dnsttout"
 	"github.com/parewes/uniconnect-core/v2/unblock"
+	"github.com/parewes/uniconnect-core/v2/uniout"
 	"github.com/parewes/uniconnect-core/v2/xrayout"
 )
 
@@ -44,6 +46,8 @@ type Options struct {
 	Directory string
 	// Memory tunes the Go runtime for a long-running core. The zero value means sensible defaults.
 	Memory MemoryOptions
+	// OldEngines keeps every server on sing-box, Xray and mihomo: the way back if the new engine fails somewhere.
+	OldEngines bool
 }
 
 // Instance is a created core. It is safe to call Close more than once.
@@ -54,18 +58,25 @@ type Instance struct {
 	closeOnce sync.Once
 	closeErr  error
 	reload    *reloader // смена правил без перезапуска, см. reload.go
+	engines   *uniout.Registry
 }
 
 // Context returns a context with every inbound, outbound, endpoint, DNS transport and service type registered.
 func Context(parent context.Context) context.Context {
+	ctx, _ := coreContext(parent, false)
+	return ctx
+}
+
+func coreContext(parent context.Context, oldEngines bool) (context.Context, *uniout.Registry) {
 	outbounds := include.OutboundRegistry()
 	xrayout.Register(outbounds)
 	clashout.Register(outbounds)
 	dnsttout.Register(outbounds)
 	unblock.RegisterOutbound(outbounds) // «Разблокировать сервер»: детур, который перекраивает первые пакеты
 	balanceout.Register(outbounds)      // группа «balance»: все участники вместе, упавший выпадает
-	return box.Context(parent, include.InboundRegistry(), outbounds, include.EndpointRegistry(),
-		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
+	engines := uniout.NewRegistry(outbounds, oldEngines)
+	return box.Context(parent, include.InboundRegistry(), engines, include.EndpointRegistry(),
+		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry()), engines
 }
 
 func parse(ctx context.Context, content []byte) (option.Options, error) {
@@ -91,7 +102,7 @@ func New(o Options) (*Instance, error) {
 		return nil, errors.New("empty config")
 	}
 	o.Memory.apply()
-	ctx := Context(context.Background())
+	ctx, engines := coreContext(context.Background(), o.OldEngines)
 	if o.Directory != "" {
 		ctx = filemanager.WithDefault(ctx, o.Directory, "", 0, 0)
 	}
@@ -116,7 +127,7 @@ func New(o Options) (*Instance, error) {
 		return nil, fmt.Errorf("create service: %w", err)
 	}
 	l.view.Store(first)
-	inst := &Instance{box: instance, cancel: cancel, reload: newReloader(runCtx, l, p, instance.LogFactory())}
+	inst := &Instance{box: instance, cancel: cancel, reload: newReloader(runCtx, l, p, instance.LogFactory()), engines: engines}
 	if !o.Memory.NoReclaim && !o.Memory.Keep {
 		inst.reclaimer = newReclaimer()
 	}
@@ -157,6 +168,47 @@ func (i *Instance) Close() error {
 func (i *Instance) Outbound(tag string) (adapter.Outbound, bool) {
 	o, ok := i.reload.live.view.Load().byTag[tag]
 	return o, ok
+}
+
+// ServerEngine says which engine a server runs on.
+type ServerEngine struct {
+	Tag    string `json:"tag"`
+	Type   string `json:"type"`
+	Engine string `json:"engine"`        // uniconnect | sing-box | xray | mihomo
+	Why    string `json:"why,omitempty"` // why not on ours, if ours knows this type
+}
+
+// Engines lists the servers of the running config in their order, without groups and direct outbounds.
+func (i *Instance) Engines() []ServerEngine {
+	var out []ServerEngine
+	v := i.reload.live.view.Load()
+	add := func(o adapter.Outbound) {
+		e := ServerEngine{Tag: o.Tag(), Type: o.Type(), Engine: "sing-box"}
+		if _, group := o.(adapter.OutboundGroup); group || e.Type == C.TypeDirect || e.Type == C.TypeBlock {
+			return
+		}
+		if _, ours := o.(*uniout.Outbound); ours {
+			e.Engine = "uniconnect"
+		} else {
+			switch e.Type {
+			case xrayout.Type:
+				e.Engine = "xray"
+			case clashout.Type:
+				e.Engine = "mihomo"
+			case "dnstt", "unblock":
+				e.Engine = "uniconnect"
+			}
+			e.Why = i.engines.Why(e.Tag)
+		}
+		out = append(out, e)
+	}
+	for _, e := range v.endpoints {
+		add(e)
+	}
+	for _, o := range v.outbounds {
+		add(o)
+	}
+	return out
 }
 
 // Version is a one-line description of the core and its engines.

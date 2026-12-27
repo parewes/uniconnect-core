@@ -11,6 +11,9 @@ type Protocol struct {
 // Protocols lists every client protocol in this build. The same protocol is often available in more
 // than one engine (VLESS in all three): the app picks the engine by what the subscription needs
 // (XHTTP → Xray, AmneziaWG → mihomo, everything else → sing-box, which is the lightest).
+//
+// This says how to write a protocol, not what runs it: most servers of these types run on the engine of our own, see
+// Instance.Engines.
 func Protocols() []Protocol {
 	sb := func(name, typ, note string) Protocol { return Protocol{name, "sing-box", typ, note} }
 	x := func(name, note string) Protocol { return Protocol{name, "xray", "xray", note} }

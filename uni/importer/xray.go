@@ -131,7 +131,7 @@ func service(protocol string) bool {
 
 // xray reads one outbound; via is the tag of the one it goes through.
 func xray(n *node) (s config.Server, via string, err error) {
-	n.skip("tag", "sendThrough", "targetStrategy")
+	n.skip("tag")
 	if mux := n.sub("mux"); mux != nil { // Xray itself ignores it now
 		mux.skip("enabled", "concurrency", "xudpConcurrency", "xudpProxyUDP443")
 	}
@@ -190,7 +190,7 @@ func xray(n *node) (s config.Server, via string, err error) {
 	}
 	if o := stream.sub("sockopt"); o != nil {
 		via = first(o.text("dialerProxy"), via)
-		o.skip("mark", "interface", "tcpFastOpen", "tcpMptcp", "tcpKeepAliveInterval", "tcpKeepAliveIdle", "domainStrategy", "tproxy", "happyEyeballs")
+		o.skip("mark", "tcpFastOpen", "tcpMptcp", "tcpKeepAliveInterval", "tcpKeepAliveIdle", "domainStrategy", "tproxy", "happyEyeballs")
 	}
 	s.TLS, s.Transport, err = xrayStream(stream)
 	if s.Transport != nil && s.Protocol == config.WireGuardP {
@@ -222,7 +222,7 @@ func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
 			if t.Pins, err = pins(c.list("pinnedPeerCertSha256", "pinnedPeerCertificateSha256")); err != nil {
 				return
 			}
-			c.skip("minVersion", "maxVersion", "cipherSuites", "enableSessionResumption", "disableSystemRoot", "curvePreferences", "show")
+			c.skip("enableSessionResumption", "show")
 			if c.text("echConfigList") != "" {
 				return nil, nil, errors.New("ECH is not in the new engine yet")
 			}
@@ -268,7 +268,7 @@ func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
 		if l := c.list("host"); len(l) > 0 {
 			tr.Host = l[0]
 		}
-		c.skip("read_idle_timeout", "health_check_timeout", "method")
+		c.skip("read_idle_timeout", "health_check_timeout")
 	case "xhttp", "splithttp":
 		err = xhttp(n.sub("xhttpSettings", "splithttpSettings"), tr)
 	default:
