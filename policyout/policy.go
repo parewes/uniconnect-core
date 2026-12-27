@@ -98,6 +98,13 @@ func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag st
 	if o.Sets != "" {
 		sets = openSets(ctx, filemanager.BasePath(ctx, o.Sets))
 	}
+	o.Route.Rules = slices.Clone(o.Route.Rules)
+	for i, r := range o.Route.Rules {
+		o.Route.Rules[i].Path = slices.Clone(r.Path)
+		for j, p := range r.Path {
+			o.Route.Rules[i].Path[j] = longPath(p)
+		}
+	}
 	table, warnings, err := route.New(o.Route, route.NewCatalog(lists...), sets, known)
 	if err != nil {
 		return nil, err
@@ -189,7 +196,7 @@ func describe(md *adapter.InboundContext) route.Conn {
 		c.IP = md.Destination.Addr
 	}
 	if md.ProcessInfo != nil {
-		c.Path = md.ProcessInfo.ProcessPath
+		c.Path = longPath(md.ProcessInfo.ProcessPath)
 	}
 	return c
 }
@@ -226,6 +233,7 @@ type Explanation struct {
 
 // Explain says where a connection would go and why. Nothing is dialed or asked.
 func (h *Outbound) Explain(c route.Conn) Explanation {
+	c.Path = longPath(c.Path)
 	x := Explanation{Decision: h.table.Explain(c)}
 	if c.Domain != "" {
 		x.DNSProfile, x.DNSRoute = h.resolver.Plan(c.Domain, h.table.Decide(route.Conn{Domain: c.Domain, Path: c.Path, Inbound: c.Inbound}))
@@ -265,7 +273,7 @@ func (h *Outbound) Exchange(ctx context.Context, q *mdns.Msg) (*mdns.Msg, error)
 	if md := adapter.ContextFrom(ctx); md != nil {
 		c.Inbound = md.Inbound
 		if md.ProcessInfo != nil {
-			c.Path = md.ProcessInfo.ProcessPath
+			c.Path = longPath(md.ProcessInfo.ProcessPath)
 		}
 	}
 	d := h.table.Decide(c)

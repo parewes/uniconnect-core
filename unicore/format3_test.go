@@ -322,7 +322,7 @@ func TestFormat3Program(t *testing.T) {
 		n, m := want.n.Load(), other.n.Load()
 		_ = r.open("program.example", r.echo1, "x")
 		if want.n.Load() == n {
-			t.Errorf("%s: the connection went elsewhere (%d through the other server)", what, other.n.Load()-m)
+			t.Errorf("%s: the connection went elsewhere (%d through the other server); this program is %s", what, other.n.Load()-m, self)
 		}
 	}
 	through("another program", r.a, obj{"app": "another.exe", "route": "b"})
@@ -399,11 +399,13 @@ func TestFormat3UDP(t *testing.T) {
 	cfg := r.config3(dns, "b", obj{"name": "udp", "ip": "127.0.0.0/8", "port": port, "network": "udp", "route": "c"})
 	cfg["servers"] = append(cfg["servers"].([]any), obj{"id": "c", "protocol": "socks", "address": "127.0.0.1", "port": server})
 	r.start(cfg)
-	if err := udpEcho(r.in, fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
+	if err := udpAsk(r.in, fmt.Sprintf("127.0.0.1:%d", port), []byte("hello"), func(b []byte) bool { // the connection is still open here
+		if _, chain := r.connection(t, ""); len(chain) != 1 || chain[0] != "c" {
+			t.Errorf("UDP is shown with %v", chain)
+		}
+		return string(b) == "hello"
+	}); err != nil {
 		t.Fatal(err)
-	}
-	if _, chain := r.connection(t, ""); len(chain) != 1 || chain[0] != "c" {
-		t.Errorf("UDP is shown with %v", chain)
 	}
 	ask := func(name string, rcode int, answers int) {
 		t.Helper()
