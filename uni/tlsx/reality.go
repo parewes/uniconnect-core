@@ -31,6 +31,8 @@ import (
 
 	utls "github.com/refraction-networking/utls"
 	"golang.org/x/net/http2"
+
+	"github.com/parewes/uniconnect-core/v2/uni/browser"
 )
 
 // Reality are the REALITY parameters of a server.
@@ -194,8 +196,7 @@ func visit(c net.Conn, host, path string) {
 	if err != nil {
 		return
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	browser.Headers(req.Header, browser.Page)
 	req.AddCookie(&http.Cookie{Name: "padding", Value: string(bytes.Repeat([]byte("0"), 30+rand.IntN(70)))})
 	resp, err := cc.RoundTrip(req)
 	if err != nil {
