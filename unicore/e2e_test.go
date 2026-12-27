@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -75,6 +76,31 @@ type e2eCase struct {
 	skip     string
 }
 
+// On Windows nothing in the tests listens on the network: a listener on 0.0.0.0 brings up the firewall dialog for
+// every new test binary. The L3 tunnels then reach the test servers by the tunnel address of their server
+// (sing-box turns it into 127.0.0.1). Elsewhere they use the address of the host.
+const loopbackOnly = runtime.GOOS == "windows"
+
+func listenHost() string {
+	if loopbackOnly {
+		return "127.0.0.1"
+	}
+	return "0.0.0.0"
+}
+
+// l3Target is where a case that carries IP packets finds the test servers.
+func (e *e2eEnv) l3Target(name string) string {
+	switch {
+	case !strings.Contains(name, "wireguard") && !strings.Contains(name, "openvpn"):
+		return "127.0.0.1"
+	case !loopbackOnly:
+		return e.hostIP
+	case strings.Contains(name, "openvpn"):
+		return "10.78.0.1"
+	}
+	return "10.77.0.1"
+}
+
 // Ports are only bound later, when a core starts, and Linux picks them at random: remember what has
 // been handed out, or two inbounds can get the same one ("address already in use").
 var handedTCP, handedUDP sync.Map
@@ -110,6 +136,9 @@ func freeUDPPort(t *testing.T) int {
 }
 
 func hostIP() string {
+	if loopbackOnly {
+		return ""
+	}
 	addrs, _ := net.InterfaceAddrs()
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
@@ -162,7 +191,7 @@ func newEnv(t *testing.T) *e2eEnv {
 	e.wgCliPriv, e.wgCliPub = x25519Pair(t, base64.StdEncoding)
 
 	// HTTP target on all interfaces (L3 tunnels reach it by the host address)
-	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	ln, err := net.Listen("tcp", listenHost()+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +204,7 @@ func newEnv(t *testing.T) *e2eEnv {
 	t.Cleanup(func() { _ = srv.Close() })
 
 	// UDP echo
-	uc, err := net.ListenPacket("udp", "0.0.0.0:0")
+	uc, err := net.ListenPacket("udp", listenHost()+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +288,9 @@ func dnsttServer(t *testing.T, domain string, upstreamPort int) (udpPort int, pu
 		return 0, "", "go tool not found"
 	}
 	bin := filepath.Join(t.TempDir(), "dnstt-server")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", bin, "www.bamsoftware.com/git/dnstt.git/dnstt-server")
 	if out, err := build.CombinedOutput(); err != nil {
 		return 0, "", "cannot build dnstt-server: " + strings.TrimSpace(string(out))
@@ -487,7 +519,7 @@ func TestE2EProtocols(t *testing.T) {
 		case typ == C.TypeOpenVPNClient && !hasType("endpoint", C.TypeOpenVPNClient):
 			c.skip = "openvpn is not in this build"
 			continue
-		case (strings.Contains(c.name, "wireguard") || strings.Contains(c.name, "openvpn")) && e.hostIP == "":
+		case e.l3Target(c.name) == "":
 			c.skip = "no non-loopback address for L3 tunnels"
 			continue
 		}
@@ -506,42 +538,66 @@ func TestE2EProtocols(t *testing.T) {
 		rules = append(rules, obj{"inbound": []string{"in-" + tag}, "outbound": tag})
 	}
 	outbounds = append(outbounds, obj{"type": "direct", "tag": "direct"})
-	startCore(t, obj{
-		"log":       obj{"level": os.Getenv("E2E_CLIENT_LOG")},
-		"inbounds":  inbounds,
-		"outbounds": outbounds,
-		"endpoints": endpoints,
-		"route":     obj{"rules": rules, "final": "direct"},
-	})
-
-	for _, c := range cases {
-		c := c
-		t.Run(c.name, func(t *testing.T) {
-			if c.skip != "" {
-				t.Skip(c.skip)
-			}
-			target := "127.0.0.1"
-			if strings.Contains(c.name, "wireguard") || strings.Contains(c.name, "openvpn") {
-				target = e.hostIP
-			}
-			path, want := "/body", e.body
-			if c.small {
-				path, want = "/small", e.small
-			}
-			got, err := httpVia(ports[c.name], fmt.Sprintf("http://%s:%d%s", target, e.httpPort, path))
-			if err != nil {
-				t.Fatalf("tcp: %v", err)
-			}
-			if !bytes.Equal(got, want) {
-				t.Fatalf("tcp: body mismatch: %d bytes, want %d", len(got), len(want))
-			}
-			if c.udp {
-				if err := udpEcho(ports[c.name], fmt.Sprintf("%s:%d", target, e.udpPort)); err != nil {
-					t.Fatalf("udp: %v", err)
-				}
-			}
-		})
+	config := func(resolver obj) obj {
+		return obj{
+			"log":       obj{"level": os.Getenv("E2E_CLIENT_LOG")},
+			"dns":       obj{"servers": []any{resolver}},
+			"inbounds":  inbounds,
+			"outbounds": outbounds,
+			"endpoints": endpoints,
+			"route":     obj{"rules": rules, "final": "direct", "default_domain_resolver": "loc"},
+		}
 	}
+	client := startCore(t, config(obj{"type": "local", "tag": "loc"}))
+	check := func(prefix string) {
+		for _, c := range cases {
+			e.checkCase(t, prefix+c.name, c, ports[c.name])
+		}
+	}
+	check("")
+
+	// Reload: the resolver changes, so every outbound that leans on it is built anew next to the running one.
+	before := map[string]any{}
+	for _, c := range cases {
+		if tag, _ := c.out["tag"].(string); tag != "" {
+			before[tag], _ = client.Outbound(tag)
+		}
+	}
+	raw, _ := json.Marshal(config(obj{"type": "local", "tag": "loc", "prefer_go": true}))
+	if err := client.Reload(raw); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	for tag, was := range before {
+		if now, _ := client.Outbound(tag); now == nil || any(now) == was {
+			t.Errorf("%s was not rebuilt", tag)
+		}
+	}
+	check("after-reload/")
+}
+
+func (e *e2eEnv) checkCase(t *testing.T, name string, c e2eCase, port int) {
+	t.Run(name, func(t *testing.T) {
+		if c.skip != "" {
+			t.Skip(c.skip)
+		}
+		target := e.l3Target(c.name)
+		path, want := "/body", e.body
+		if c.small {
+			path, want = "/small", e.small
+		}
+		got, err := httpVia(port, fmt.Sprintf("http://%s:%d%s", target, e.httpPort, path))
+		if err != nil {
+			t.Fatalf("tcp: %v", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("tcp: body mismatch: %d bytes, want %d", len(got), len(want))
+		}
+		if c.udp {
+			if err := udpEcho(port, fmt.Sprintf("%s:%d", target, e.udpPort)); err != nil {
+				t.Fatalf("udp: %v", err)
+			}
+		}
+	})
 }
 
 // dohRelay is a minimal DNS-over-HTTPS server that forwards every query to a UDP DNS server.

@@ -18,8 +18,14 @@ import (
 // ядра не настроен: имя искалось мимо DNS из конфига и находилось не всегда. Подставляем ему DNS ядра —
 // тот же default_domain_resolver, которым пользуются собственные исходящие sing-box.
 type coreResolver struct {
-	router  adapter.DNSRouter
-	options adapter.DNSQueryOptions
+	router adapter.DNSRouter
+	ctx    context.Context
+}
+
+// Каким DNS спрашивать, выясняется при каждом запросе: конфиг ядра меняется на ходу, и сервер, взятый однажды,
+// к следующему запросу может быть уже закрыт.
+func (r *coreResolver) options() (adapter.DNSQueryOptions, error) {
+	return dialer.NewDNSQueryOptions(r.ctx, nil, false)
 }
 
 // Переменная mihomo глобальная: ставим мост один раз, а при перезапуске ядра меняем то, на что он смотрит.
@@ -32,11 +38,11 @@ func useCoreResolver(ctx context.Context, router adapter.DNSRouter) error {
 	if router == nil {
 		return nil
 	}
-	options, err := dialer.NewDNSQueryOptions(ctx, nil, false)
-	if err != nil {
+	r := &coreResolver{router: router, ctx: ctx}
+	if _, err := r.options(); err != nil {
 		return err
 	}
-	currentResolver.Store(&coreResolver{router: router, options: options})
+	currentResolver.Store(r)
 	if installed.CompareAndSwap(false, true) {
 		resolver.ProxyServerHostResolver = bridge{}
 	}
@@ -53,7 +59,10 @@ func (bridge) lookup(ctx context.Context, host string, strategy C.DomainStrategy
 		return []netip.Addr{addr.Unmap()}, nil
 	}
 	r := currentResolver.Load()
-	options := r.options
+	options, err := r.options()
+	if err != nil {
+		return nil, err
+	}
 	if strategy != C.DomainStrategyAsIS {
 		options.Strategy = strategy
 	}
@@ -86,7 +95,11 @@ func (bridge) ResolveECH(ctx context.Context, host string) ([]byte, error) {
 
 func (bridge) ExchangeContext(ctx context.Context, m *dns.Msg) (*dns.Msg, error) {
 	r := currentResolver.Load()
-	return r.router.Exchange(ctx, m, r.options)
+	options, err := r.options()
+	if err != nil {
+		return nil, err
+	}
+	return r.router.Exchange(ctx, m, options)
 }
 
 // Invalid у mihomo означает «настроен, можно спрашивать».

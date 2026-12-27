@@ -94,6 +94,7 @@ func Protocols() []Protocol {
 		Protocol{"dnstt (DNS tunnel over DoH / DoT / UDP)", "uniconnect", "dnstt", "transport: use as detour of socks/ss/ssh outbound"},
 		Protocol{"Unblock (reshapes the first packets of a TCP connection to the server)", "uniconnect", "unblock", "transport: use as detour of a server outbound"},
 		Protocol{"Balance (all members carry traffic together; a dead member drops out)", "uniconnect", "balance", "group: like urltest, but every live member is used"},
+		Protocol{"Live reload (new rules, servers and DNS without stopping the TUN)", "uniconnect", "reload", "run --stop-on-stdin-close: \"reload <id> <path>\" or \"renew <id> <path>\" on stdin"},
 	)
 	return list
 }

@@ -10,10 +10,17 @@
 //
 // Stop: Ctrl+C, SIGTERM or closing stdin (--stop-on-stdin-close): Windows cannot send signals to a child,
 // and a killed process does not remove its TUN adapter in time.
+//
+// Live reload (--stop-on-stdin-close only): the parent writes "reload <id> <absolute path>" to stdin and gets one line
+// on stdout: "@reload <id> ok", "@reload <id> restart <what>" (this change needs a new start; the running config is
+// untouched) or "@reload <id> error <message>" (bad config; the running config is untouched). "renew <id> <path>" does
+// the same and also reconnects to every server, changed or not.
 package main
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -170,7 +177,10 @@ func main() {
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	go func() { <-sig; stop <- struct{}{} }()
 	if stdinStop {
-		go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop <- struct{}{} }()
+		go func() {
+			serveCommands(os.Stdin, os.Stdout, map[string]func([]byte) error{"reload": instance.Reload, "renew": instance.Renew})
+			stop <- struct{}{}
+		}()
 	}
 	if err := instance.Start(); err != nil {
 		fatal(err)
@@ -182,6 +192,34 @@ func main() {
 	case <-done:
 	case <-time.After(C.FatalStopTimeout):
 		log.Error("uniconnect-core: stopping took too long")
+	}
+}
+
+// serveCommands reads commands line by line until the parent closes the pipe. Unknown lines are ignored.
+func serveCommands(in io.Reader, out io.Writer, commands map[string]func([]byte) error) {
+	r := bufio.NewReader(in)
+	for {
+		line, err := r.ReadString('\n')
+		name, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		if run := commands[name]; err == nil && run != nil {
+			id, path, _ := strings.Cut(rest, " ")
+			content, err := os.ReadFile(path)
+			if err == nil {
+				err = run(content)
+			}
+			answer := "ok"
+			var restart *unicore.RestartError
+			switch {
+			case errors.As(err, &restart):
+				answer = "restart " + restart.What
+			case err != nil:
+				answer = "error " + err.Error()
+			}
+			_, _ = fmt.Fprintf(out, "@reload %s %s\n", id, strings.Join(strings.Fields(answer), " "))
+		}
+		if err != nil {
+			return
+		}
 	}
 }
 

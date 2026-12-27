@@ -22,7 +22,6 @@ import (
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
-	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/filemanager"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -54,6 +53,7 @@ type Instance struct {
 	reclaimer *reclaimer
 	closeOnce sync.Once
 	closeErr  error
+	reload    *reloader // смена правил без перезапуска, см. reload.go
 }
 
 // Context returns a context with every inbound, outbound, endpoint, DNS transport and service type registered.
@@ -95,20 +95,28 @@ func New(o Options) (*Instance, error) {
 	if o.Directory != "" {
 		ctx = filemanager.WithDefault(ctx, o.Directory, "", 0, 0)
 	}
-	options, err := parse(ctx, o.Config)
+	p, err := newPlan(ctx, o.Config)
 	if err != nil {
 		return nil, err
 	}
-	if err := prepareNaive(options); err != nil {
+	if err := prepareNaive(p.options); err != nil {
 		return nil, err
 	}
-	runCtx, cancel := context.WithCancel(service.ExtendContext(ctx))
-	instance, err := box.New(box.Options{Context: runCtx, Options: options})
+	l := newLive()
+	runCtx, cancel := context.WithCancel(liveContext(ctx, l))
+	instance, err := box.New(box.Options{Context: runCtx, Options: p.options})
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("create service: %w", err)
 	}
-	inst := &Instance{box: instance, cancel: cancel}
+	first, err := l.firstView(p)
+	if err != nil {
+		cancel()
+		_ = instance.Close()
+		return nil, fmt.Errorf("create service: %w", err)
+	}
+	l.view.Store(first)
+	inst := &Instance{box: instance, cancel: cancel, reload: newReloader(runCtx, l, p, instance.LogFactory())}
 	if !o.Memory.NoReclaim && !o.Memory.Keep {
 		inst.reclaimer = newReclaimer()
 	}
@@ -121,6 +129,7 @@ func (i *Instance) Start() error {
 		_ = i.Close()
 		return fmt.Errorf("start service: %w", err)
 	}
+	i.reload.begin()
 	// parsing a big subscription leaves a lot of garbage behind: give it back right away
 	ReleaseMemory()
 	if i.reclaimer != nil {
@@ -136,7 +145,9 @@ func (i *Instance) Close() error {
 			i.reclaimer.stop()
 		}
 		i.cancel()
+		i.reload.stop()
 		i.closeErr = i.box.Close()
+		i.reload.finish()
 		ReleaseMemory()
 	})
 	return i.closeErr
@@ -144,7 +155,8 @@ func (i *Instance) Close() error {
 
 // Outbound returns a started outbound by tag (used by the "probe" self-test).
 func (i *Instance) Outbound(tag string) (adapter.Outbound, bool) {
-	return i.box.Outbound().Outbound(tag)
+	o, ok := i.reload.live.view.Load().byTag[tag]
+	return o, ok
 }
 
 // Version is a one-line description of the core and its engines.
