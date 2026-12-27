@@ -12,16 +12,20 @@ package unicore
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"os"
+	"reflect"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/miekg/dns"
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/route"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
 
@@ -40,8 +44,7 @@ type live struct {
 	dnsTr    adapter.DNSTransportManager
 	http     adapter.HTTPClientManager
 
-	policy   atomic.Bool                 // конфиг версии 3: куда идёт соединение, решает policyout
-	trackers []adapter.ConnectionTracker // учёт соединений; список готов до запуска
+	trackers []adapter.ConnectionTracker // конфиг версии 3: учёт соединений ведёт policyout; список готов до запуска
 }
 
 // Trackers — учёт соединений для policyout: маршрутизатор sing-box при конфиге версии 3 не знает, куда они ушли.
@@ -50,7 +53,6 @@ func (l *live) Trackers() []adapter.ConnectionTracker { return l.trackers }
 func newLive() *live {
 	l := &live{}
 	l.current.live = l
-	l.router.live = l
 	return l
 }
 
@@ -334,10 +336,7 @@ func (r *transportRegistry) CreateDNSTransport(ctx context.Context, logger log.C
 
 type routerRef struct{ adapter.Router }
 
-type liveRouter struct {
-	cur  atomic.Pointer[routerRef]
-	live *live
-}
+type liveRouter struct{ cur atomic.Pointer[routerRef] }
 
 var _ adapter.Router = (*liveRouter)(nil)
 
@@ -379,12 +378,24 @@ func (r *liveRouter) NeedFindNeighbor() bool                     { return r.get(
 func (r *liveRouter) NeighborResolver() adapter.NeighborResolver { return r.get().NeighborResolver() }
 func (r *liveRouter) ResetNetwork()                              { r.get().ResetNetwork() }
 
-// AppendTracker вызывает только box.New, до запуска.
-func (r *liveRouter) AppendTracker(tracker adapter.ConnectionTracker) {
-	r.live.trackers = append(r.live.trackers, tracker)
-	if !r.live.policy.Load() {
-		r.get().AppendTracker(tracker)
+func (r *liveRouter) AppendTracker(tracker adapter.ConnectionTracker) { r.get().AppendTracker(tracker) }
+
+// takeTrackers забирает учёт соединений у маршрутизатора, собранного box.New: при конфиге версии 3 выход выбирает
+// policyout, и учитывать соединение должен он — иначе вместо сервера был бы записан сам этот выход. Отдельного способа у
+// sing-box нет, поэтому поле ищется по имени; если в новой версии его переименуют, ядро скажет об этом при запуске.
+func takeTrackers(r adapter.Router) ([]adapter.ConnectionTracker, error) {
+	x, ok := r.(*route.Router)
+	if !ok {
+		return nil, errors.New("unknown router")
 	}
+	f := reflect.ValueOf(x).Elem().FieldByName("trackers")
+	if !f.IsValid() || f.Type() != reflect.TypeFor[[]adapter.ConnectionTracker]() {
+		return nil, errors.New("this version of sing-box is not supported by configs of version 3")
+	}
+	p := (*[]adapter.ConnectionTracker)(unsafe.Pointer(f.UnsafeAddr()))
+	out := *p
+	*p = nil
+	return out, nil
 }
 
 // ---------- DNS ----------

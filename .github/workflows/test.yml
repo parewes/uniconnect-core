@@ -59,7 +59,7 @@ jobs:
           }
           run units ./uni/... ./uniout/... ./policyout/...
           run servers -run '^TestNativeEngine$' ./unicore
-          run program -run '^(TestEngineChoice|TestNoOpenVLESS|TestFormat3.*|TestE2EProtocols|TestE2EProtocolsOldEngines|TestReload.*|TestRenew)$' ./unicore
+          run program -run '^(TestEngineChoice|TestNoOpenVLESS|TestFormat3.*|TestConnectionsAfterReload|TestE2EProtocols|TestE2EProtocolsOldEngines|TestReload.*|TestRenew)$' ./unicore
           # the command line: the same config with the new engine and without it
           echo '{"outbounds":[{"type":"trojan","tag":"a","server":"example.com","server_port":443,"password":"p","tls":{"enabled":true}},{"type":"direct","tag":"d"}]}' > engines.json
           go build -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -o core.bin . || bad=1

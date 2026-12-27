@@ -140,7 +140,7 @@ func TestLocalNetwork(t *testing.T) {
 }
 
 func TestNeedsAddress(t *testing.T) {
-	table := compile(t, `{"default": "main", "services": [{"id": "claude", "route": "nl"}], "rules": [{"domain": "a.example", "route": "x"}]}`, nil)
+	table := compile(t, `{"default": "main", "services": [{"id": "claude", "match": "192.0.2.0/24", "route": "nl"}], "rules": [{"domain": "a.example", "route": "x"}]}`, nil)
 	for domain, want := range map[string]bool{"unknown.example": true, "claude.ai": false, "a.example": false} {
 		c := Conn{Domain: domain}
 		if got := table.NeedsAddress(c, table.Decide(c)); got != want {

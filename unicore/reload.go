@@ -742,10 +742,8 @@ func (b *builder) rules() error {
 		b.closeRuleSets()
 		return fmt.Errorf("initialize router: %w", err)
 	}
-	if !b.plan.policy {
-		for _, t := range b.live.trackers {
-			router.AppendTracker(t)
-		}
+	if t := service.PtrFromContext[trafficcontrol.Manager](b.ctx); t != nil && !b.plan.policy {
+		router.AppendTracker(t)
 	}
 	if err := dnsRouter.Initialize(dnsOptions.Rules); err != nil {
 		b.closeRuleSets()

@@ -120,12 +120,18 @@ func New(o Options) (*Instance, error) {
 		return nil, err
 	}
 	l := newLive()
-	l.policy.Store(p.policy)
 	runCtx, cancel := context.WithCancel(liveContext(ctx, l))
 	instance, err := box.New(box.Options{Context: runCtx, Options: p.options})
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("create service: %w", err)
+	}
+	if p.policy {
+		if l.trackers, err = takeTrackers(l.router.get()); err != nil {
+			cancel()
+			_ = instance.Close()
+			return nil, fmt.Errorf("create service: %w", err)
+		}
 	}
 	first, err := l.firstView(p)
 	if err != nil {
@@ -191,7 +197,7 @@ func (i *Instance) Engines() []ServerEngine {
 	v := i.reload.live.view.Load()
 	add := func(o adapter.Outbound) {
 		e := ServerEngine{Tag: o.Tag(), Type: o.Type(), Engine: "sing-box"}
-		if _, group := o.(adapter.OutboundGroup); group || e.Type == C.TypeDirect || e.Type == C.TypeBlock || e.Type == policyout.Type {
+		if _, group := o.(adapter.OutboundGroup); group || isGroup(e.Type) || e.Type == C.TypeDirect || e.Type == C.TypeBlock || e.Type == policyout.Type {
 			return
 		}
 		if x, ours := o.(*uniout.Outbound); ours {

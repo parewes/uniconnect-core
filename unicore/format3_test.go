@@ -279,3 +279,14 @@ func TestFormat3Mistakes(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// The list of connections has to go on after a reload in the old format too.
+func TestConnectionsAfterReload(t *testing.T) {
+	r := newRig(t)
+	r.start(r.config())
+	r.must(r.config(portRule(r.echo2, "b")))
+	_ = r.open("x.test", r.echo2, "x")
+	if rule, chain := r.connection(t, "x.test"); len(chain) != 1 || chain[0] != "b" || rule == "final" {
+		t.Errorf("shown as %q, %v", rule, chain)
+	}
+}
