@@ -72,8 +72,12 @@ jobs:
           cat /tmp/race.* > all.txt 2>/dev/null || touch all.txt
           awk 'BEGIN{RS="==================\n"} /WARNING: DATA RACE/ && /uniconnect-core\/uni\// {printf "%s==================\n", $0}' all.txt > ours.txt
           total=$(grep -c 'WARNING: DATA RACE' all.txt || true); ours=$(grep -c 'WARNING: DATA RACE' ours.txt || true)
-          errors=$(grep -hE '_test\.go:[0-9]+:|^panic|^fatal error|^FAIL.*(build failed|setup failed)' units.log servers.log | head -n 40 || true)
-          echo "::notice title=race::passed $(cat units.log servers.log | grep -cE '^ *--- PASS' || true); reports: $total, with our code: $ours"
+          # a race fails the test it happens in, so this also catches what the filter above would miss
+          errors=''
+          if grep -qE '^ *--- FAIL|^FAIL|^panic|^fatal error' units.log servers.log; then
+            errors=$(grep -hE '^ *--- FAIL|_test\.go:[0-9]+:|^panic|^fatal error|^FAIL|race detected' units.log servers.log | head -n 60)
+          fi
+          echo "::notice title=race::passed $(cat units.log servers.log | grep -cE '^ *--- PASS' || true), failed $(cat units.log servers.log | grep -cE '^ *--- FAIL' || true), skipped $(cat units.log servers.log | grep -cE '^ *--- SKIP' || true); reports: $total, with our code: $ours"
           if [ "$ours" != 0 ]; then echo "::error title=races with our code::$(grep -vE '^ *$' ours.txt | grep -vE '/(testing|runtime|proc)/?[a-z_]*\.go' | head -n 130 | esc)"; fi
           if [ -n "$errors" ]; then echo "::error title=errors under the race detector::$(echo "$errors" | esc)"; fi
           [ "$ours" = 0 ] && [ -z "$errors" ]

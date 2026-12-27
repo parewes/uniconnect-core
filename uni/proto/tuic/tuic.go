@@ -4,6 +4,7 @@ package tuic
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -26,7 +27,7 @@ type Config struct {
 	TLS        tlsx.Config
 	Congestion string // bbr | cubic | new_reno
 	UDPStreams bool   // udp_relay_mode "quic": a stream per packet instead of datagrams, nothing is lost
-	EarlyData  bool   // 0-RTT
+	EarlyData  bool   // 0-RTT when reconnecting. A handshake like that of a browser (TLS.Fingerprint) never uses it
 	Heartbeat  time.Duration
 }
 
@@ -47,6 +48,7 @@ type client struct {
 	c      Config
 	id     [16]byte
 	via    uni.Dialer
+	tls    *tls.Config // the same for all connections: it keeps the session that 0-RTT resumes
 	shared quicx.Shared[*session]
 }
 
@@ -77,6 +79,10 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 		c.Heartbeat = 10 * time.Second
 	}
 	t := &client{c: c, id: id, via: via}
+	t.tls = t.c.TLS.Standard()
+	if c.EarlyData {
+		t.tls.ClientSessionCache = tls.NewLRUClientSessionCache(1)
+	}
 	t.shared.Open = t.open
 	return t, nil
 }
@@ -95,7 +101,7 @@ func (t *client) open(ctx context.Context) (*session, error) {
 	if t.c.UDPStreams {
 		o.UniStreams = 1 << 60
 	}
-	c, err := quicx.Dial(ctx, pc, t.c.Server, t.c.TLS.Standard(), o)
+	c, err := quicx.Dial(ctx, pc, t.c.Server, t.tls, o)
 	if err != nil {
 		return nil, fmt.Errorf("tuic: %w", err)
 	}
@@ -122,6 +128,9 @@ func (t *client) login(s *session) {
 	select { // with 0-RTT the keys are not there yet
 	case <-s.HandshakeComplete():
 	case <-s.Context().Done():
+		return
+	}
+	if _, err := s.NextConnection(s.Context()); err != nil { // needed if the server has refused 0-RTT, harmless otherwise
 		return
 	}
 	state := s.ConnectionState().TLS
@@ -252,6 +261,11 @@ func (s *session) receive() {
 func (s *session) receiveStreams() {
 	for {
 		st, err := s.AcceptUniStream(s.Context())
+		if errors.Is(err, quic.Err0RTTRejected) {
+			if _, err = s.NextConnection(s.Context()); err == nil {
+				continue
+			}
+		}
 		if err != nil {
 			return // receive sees the same and stops the sockets
 		}

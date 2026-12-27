@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,6 +70,7 @@ func TestNativeEngine(t *testing.T) {
 			in("hysteria2", "hy2-obfs", obj{"users": []any{obj{"password": e2ePass}}, "tls": e.serverTLS("h3"), "obfs": obj{"type": "salamander", "password": "o"}}),
 			in("hysteria2", "hy2-gecko", obj{"users": []any{obj{"password": e2ePass}}, "tls": e.serverTLS("h3"), "obfs": obj{"type": "gecko", "password": "o"}}),
 			in("tuic", "tuic", obj{"users": []any{obj{"uuid": e2eUUID, "password": e2ePass}}, "congestion_control": "bbr", "tls": e.serverTLS("h3")}),
+			in("tuic", "tuic-early", obj{"users": []any{obj{"uuid": e2eUUID, "password": e2ePass}}, "zero_rtt_handshake": true, "tls": e.serverTLS("h3")}),
 			in("anytls", "anytls", obj{"users": []any{obj{"name": "u", "password": e2ePass}}, "tls": e.serverTLS()}),
 			in("socks", "socks", obj{"users": []any{obj{"username": "u", "password": e2ePass}}}),
 			in("http", "http", obj{"users": []any{obj{"username": "u", "password": e2ePass}}}),
@@ -190,7 +192,7 @@ func TestNativeEngine(t *testing.T) {
 		{"hysteria2-gecko", hy("hy2-gecko", func(c *hysteria2.Config) { c.Obfs, c.ObfsPassword = "gecko", "o" }), true},
 		{"tuic", tu(nil), true},
 		{"tuic-bbr-udp-streams", tu(func(c *tuic.Config) { c.Congestion, c.UDPStreams = "bbr", true }), true},
-		{"tuic-0rtt", tu(func(c *tuic.Config) { c.EarlyData = true }), true},
+		{"tuic-0rtt-refused", tu(func(c *tuic.Config) { c.EarlyData = true }), true},
 		{"anytls", func() (uni.Outbound, error) {
 			return anytls.New(anytls.Config{Server: at("anytls"), Password: e2ePass, Stream: stream.Config{TLS: chrome()}}, direct)
 		}, true},
@@ -218,6 +220,47 @@ func TestNativeEngine(t *testing.T) {
 			nativeTCP(t, e, o)
 			if c.udp {
 				nativeUDP(t, o, uni.NewTarget("127.0.0.1", uint16(e.udpPort)))
+			}
+		})
+	}
+
+	// The protocols that keep one connection for everybody must open a new one after the network has gone and come back.
+	for name, open := range map[string]func(uni.Dialer) (uni.Outbound, error){
+		"hysteria2": func(via uni.Dialer) (uni.Outbound, error) {
+			return hysteria2.New(hysteria2.Config{Server: at("hy2"), Password: e2ePass, TLS: *plainTLS()}, via)
+		},
+		"tuic-0rtt": func(via uni.Dialer) (uni.Outbound, error) {
+			return tuic.New(tuic.Config{Server: at("tuic-early"), ID: e2eUUID, Password: e2ePass, TLS: *plainTLS(), EarlyData: true}, via)
+		},
+		"anytls": func(via uni.Dialer) (uni.Outbound, error) {
+			return anytls.New(anytls.Config{Server: at("anytls"), Password: e2ePass, Stream: stream.Config{TLS: chrome()}}, via)
+		},
+		"vless-h2": func(via uni.Dialer) (uni.Outbound, error) {
+			return vless.New(vless.Config{Server: at("vless-h2"), ID: e2eUUID, Stream: stream.Config{Type: "http", Path: "/h2", TLS: plainTLS()}}, via)
+		},
+		"trojan-grpc": func(via uni.Dialer) (uni.Outbound, error) {
+			return trojan.New(trojan.Config{Server: at("x-grpc"), Password: e2ePass, Stream: stream.Config{Type: "grpc", ServiceName: "g", TLS: chrome()}}, via)
+		},
+	} {
+		t.Run("reconnect: "+name, func(t *testing.T) {
+			via := &cutter{}
+			o, err := open(via)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer o.Close()
+			for i := 0; i < 4; i++ {
+				for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) { // the loss is noticed at once, but not in no time
+					if err = nativeGet(e, o, "127.0.0.1"); err == nil {
+						break
+					}
+					if time.Now().After(end) {
+						t.Fatalf("connection %d: %v", i+1, err)
+					}
+				}
+				if n := via.cut(); n == 0 {
+					t.Fatalf("connection %d: nothing was opened", i+1)
+				}
 			}
 		})
 	}
@@ -269,8 +312,56 @@ func nativeTCP(t *testing.T, e *e2eEnv, o uni.Outbound) {
 	nativeHTTP(t, e, o, "127.0.0.1")
 }
 
+// cutter is a direct dialer that can break everything it has opened, as a lost network does.
+type cutter struct {
+	uni.Direct
+	mu   sync.Mutex
+	open []io.Closer
+}
+
+func (c *cutter) keep(x io.Closer) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.open = append(c.open, x)
+}
+
+func (c *cutter) DialTCP(ctx context.Context, to uni.Target) (net.Conn, error) {
+	conn, err := c.Direct.DialTCP(ctx, to)
+	if err == nil {
+		c.keep(conn)
+	}
+	return conn, err
+}
+
+func (c *cutter) ListenUDP(ctx context.Context, first uni.Target) (uni.PacketConn, error) {
+	pc, err := c.Direct.ListenUDP(ctx, first)
+	if err == nil {
+		c.keep(pc)
+	}
+	return pc, err
+}
+
+func (c *cutter) cut() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(c.open)
+	for _, x := range c.open {
+		_ = x.Close()
+	}
+	c.open = nil
+	return n
+}
+
 func nativeHTTP(t *testing.T, e *e2eEnv, o uni.Outbound, host string) {
 	t.Helper()
+	for i := 0; i < 2; i++ {
+		if err := nativeGet(e, o, host); err != nil {
+			t.Fatalf("tcp: %v", err)
+		}
+	}
+}
+
+func nativeGet(e *e2eEnv, o uni.Outbound, host string) error {
 	cl := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			to, err := uni.ParseTarget(addr)
@@ -281,17 +372,16 @@ func nativeHTTP(t *testing.T, e *e2eEnv, o uni.Outbound, host string) {
 			defer cancel()
 			return o.DialTCP(ctx, to)
 		}}}
-	for i := 0; i < 2; i++ {
-		resp, err := cl.Get(fmt.Sprintf("http://%s:%d/body", host, e.httpPort))
-		if err != nil {
-			t.Fatalf("tcp: %v", err)
-		}
-		got, err := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if err != nil || !bytes.Equal(got, e.body) {
-			t.Fatalf("tcp: %d bytes of %d, %v", len(got), len(e.body), err)
-		}
+	resp, err := cl.Get(fmt.Sprintf("http://%s:%d/body", host, e.httpPort))
+	if err != nil {
+		return err
 	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(resp.Body)
+	if err != nil || !bytes.Equal(got, e.body) {
+		return fmt.Errorf("%d bytes of %d, %v", len(got), len(e.body), err)
+	}
+	return nil
 }
 
 func nativeUDP(t *testing.T, o uni.Outbound, echo uni.Target) {

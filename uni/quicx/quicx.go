@@ -26,7 +26,7 @@ type Options struct {
 	KeepAlive    time.Duration
 	Datagrams    bool
 	UniStreams   int64 // how many the server may open
-	EarlyData    bool  // 0-RTT
+	EarlyData    bool  // 0-RTT, if the TLS config has a session cache. Does not work together with Chrome
 	Chrome       bool  // a handshake like that of Chrome
 }
 
@@ -119,9 +119,15 @@ func Error(err error) error {
 	return err
 }
 
-// Stream opens a stream as a net.Conn.
+// Stream opens a stream as a net.Conn. If the server has just refused 0-RTT, the stream is opened after the handshake;
+// the streams opened before that are lost and return quic.Err0RTTRejected.
 func (c *Conn) Stream(ctx context.Context) (net.Conn, error) {
 	s, err := c.OpenStreamSync(ctx)
+	if errors.Is(err, quic.Err0RTTRejected) {
+		if _, err = c.NextConnection(ctx); err == nil {
+			s, err = c.OpenStreamSync(ctx)
+		}
+	}
 	if err != nil {
 		return nil, Error(err)
 	}
