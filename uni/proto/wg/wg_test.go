@@ -47,9 +47,12 @@ func TestTunnel(t *testing.T) {
 		"wireguard":     nil,
 		"amneziawg-1":   {JC: 4, JMin: 40, JMax: 70, S1: 15, S2: 40, H1: "1234567", H2: "2345678", H3: "3456789", H4: "4567890"},
 		"amneziawg-2.0": {JC: 4, JMin: 40, JMax: 70, S1: 15, S2: 40, S3: 20, S4: 10, H1: "100000-200000", H2: "300000-400000", H3: "500000-600000", H4: "700000-800000", I1: "<b 0xc0ff><r 30>"},
-		"amneziawg-3":   {Version: 3, JC: 4, JMin: 40, JMax: 70, S1: 15, S2: 40, H1: "100000-200000", H2: "300000-400000", H3: "500000-600000", H4: "700000-800000", HeaderProtectionKey: b64(psk)},
+		"amneziawg-3":   {Version: 3, JC: 4, JMin: 40, JMax: 70, S1: 15, S2: 40, S3: 20, S4: 12, H1: "100000-200000", H2: "300000-400000", H3: "500000-600000", H4: "700000-800000", HeaderProtectionKey: b64(psk)},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if raceDetector && a != nil && a.Version != 3 && a.S4 > 0 {
+				t.Skip("amneziawg-go 1.x–2.0 shares a random generator between its goroutines: at worst they get the same numbers")
+			}
 			serverPrivate, serverPublic := pair(t)
 			clientPrivate, clientPublic := pair(t)
 			stack, err := newStack([]netip.Prefix{netip.MustParsePrefix("10.9.0.1/32")}, 1408)
@@ -166,3 +169,12 @@ func (b *listenBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 }
 
 func (b *listenBind) port() uint16 { return uint16(b.got.Load()) }
+
+func TestHeaderProtectionNeedsPadding(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	_, err := New(Config{PrivateKey: key, Addresses: []string{"10.9.0.2"}, Peers: []Peer{{Server: uni.NewTarget("h", 1), PublicKey: key}},
+		Amnezia: &Amnezia{Version: 3, S1: 15, S2: 15, HeaderProtectionKey: key}}, &uni.Direct{})
+	if err == nil {
+		t.Fatal("accepted")
+	}
+}

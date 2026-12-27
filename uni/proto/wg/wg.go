@@ -210,6 +210,9 @@ func (a *Amnezia) write(line func(k, v string)) error {
 		if err != nil {
 			return err
 		}
+		if min(a.S1, a.S2, a.S3, a.S4) < awg3.HeaderCipherNonceSize { // the library says so only when the tunnel starts
+			return fmt.Errorf("with a header protection key s1–s4 must be at least %d", awg3.HeaderCipherNonceSize)
+		}
 		line("header_protection_key", key)
 	}
 	text("content_padding_addition", a.ContentPaddingAddition)
