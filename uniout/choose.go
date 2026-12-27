@@ -286,7 +286,7 @@ func hasDomain(s *config.Server) bool {
 	return slices.ContainsFunc(names, func(n string) bool { return uni.NewTarget(n, 0).IsDomain() })
 }
 
-// The lists below are what unicore/native_test.go goes through. Something new is added there first.
+// The lists below are what the tests of unicore go through (native, third, real_servers). Something new is added there first.
 var (
 	testedFingerprints = []string{"", "chrome", "firefox", "safari", "ios", "edge", "random"}
 	testedMethods      = []string{"aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
@@ -312,7 +312,7 @@ func untested(s *config.Server) string {
 		if !slices.Contains(testedMethods, strings.ToLower(s.Method)) {
 			return "the Shadowsocks method " + s.Method
 		}
-		if t := s.Transport; t != nil && !slices.Contains([]string{"obfs-http", "obfs-tls", "shadowtls", "restls"}, t.Type) && t.Mux == "" || t == nil && s.TLS != nil {
+		if t := s.Transport; t != nil && !slices.Contains([]string{"obfs-http", "obfs-tls", "shadowtls", "restls", "ws", "httpupgrade"}, t.Type) || t == nil && s.TLS != nil {
 			return "Shadowsocks over another transport"
 		}
 	case config.WireGuardP:
@@ -322,6 +322,10 @@ func untested(s *config.Server) string {
 	case config.HysteriaV1, config.NaiveProto, config.Trust:
 		if s.TLS == nil {
 			return s.Protocol + " without TLS"
+		}
+	case config.MieruProto:
+		if s.Mieru != nil && s.Mieru.Pattern != "" {
+			return "a traffic pattern of mieru"
 		}
 	}
 	if why := untestedTLS(s.TLS); why != "" {

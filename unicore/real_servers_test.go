@@ -48,7 +48,7 @@ func (o *output) String() string {
 	return o.b.String()
 }
 
-// program runs until the test ends, and is ready when its port is open.
+// program runs until the test ends, and is ready when its port is open (0: when it says that it is running).
 func program(t *testing.T, port int, env []string, name string, args ...string) *output {
 	t.Helper()
 	said := &output{}
@@ -69,6 +69,8 @@ func program(t *testing.T, port int, env []string, name string, args ...string) 
 		x, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		if err == nil {
 			_ = x.Close()
+		}
+		if err == nil || port == 0 && strings.Contains(said.String(), "up and running") {
 			return said
 		}
 		if i > 50 {
@@ -173,13 +175,20 @@ func TestRealServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	public := hex.EncodeToString(new(edwards25519.Point).ScalarBaseMult(private).Bytes())
+	_, _ = rand.Read(secret)
+	half, err := edwards25519.NewScalar().SetUniformBytes(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	split := hex.EncodeToString(half.Bytes()) + hex.EncodeToString(edwards25519.NewScalar().Subtract(private, half).Bytes())
 	for _, c := range []struct {
 		name   string
 		server obj
 		client obj
 	}{
 		{"sudoku", obj{}, obj{}},
-		{"sudoku keys", obj{"key": public}, obj{"key": hex.EncodeToString(private.Bytes())}},
+		{"sudoku master key", obj{"key": public}, obj{"key": hex.EncodeToString(private.Bytes())}},
+		{"sudoku split key", obj{"key": public}, obj{"key": split}},
 		{"sudoku ascii without mask", obj{"ascii": "prefer_ascii", "aead": "aes-128-gcm", "httpmask": obj{"disable": true}}, obj{"table-type": "prefer_ascii", "aead-method": "aes-128-gcm", "http-mask": false}},
 		{"sudoku packed", obj{"enable_pure_downlink": false}, obj{"enable-pure-downlink": false}},
 	} {
@@ -197,6 +206,18 @@ func TestRealServers(t *testing.T) {
 				p[k] = v
 			}
 			runThird(t, e, thirdCase{from: clash("sudoku", port, p), udp: true})
+		})
+	}
+
+	// ---------- Hysteria 1 ----------
+	for _, protocol := range []string{"udp", "wechat-video"} {
+		t.Run("hysteria "+protocol, func(t *testing.T) {
+			port := freeUDPPort(t)
+			raw, _ := json.Marshal(obj{"listen": fmt.Sprintf("127.0.0.1:%d", port), "protocol": protocol, "cert": e.certPath, "key": e.keyPath, "obfs": "o", "up_mbps": 500, "down_mbps": 500,
+				"auth": obj{"mode": "password", "config": []string{e2ePass}}})
+			program(t, 0, nil, filepath.Join(dir, "hysteria"), "-c", written(t, "config.json", string(raw)), "server")
+			runThird(t, e, thirdCase{udp: true, from: clash("hysteria", port, obj{"auth-str": e2ePass, "up": "500 Mbps", "down": "500 Mbps", "obfs": "o", "protocol": protocol, "sni": "test.local",
+				"skip-cert-verify": true})})
 		})
 	}
 

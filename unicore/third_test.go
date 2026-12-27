@@ -175,6 +175,7 @@ type thirdCase struct {
 	udp  bool
 	half bool // one side may end while the other goes on
 	bad  bool // the server must not let it in
+	via  uni.Dialer
 }
 
 // TestThirdStage checks the less common protocols against servers of others. What the client gets has come through the
@@ -203,6 +204,7 @@ func TestThirdStage(t *testing.T) {
 	}
 	site13, site12 := quietSite(t, e, tls.VersionTLS13), quietSite(t, e, tls.VersionTLS12)
 	const long = "a-long-enough-psk"
+	const script = "1000?100<1,500~100,350~100,600~100,400~200"
 
 	// ---------- sing-box ----------
 	in := func(typ, tag string, at int, extra obj) obj {
@@ -259,11 +261,12 @@ func TestThirdStage(t *testing.T) {
 	}
 	borrow := inbound.ShadowTLSHandshakeOptions{Dest: fmt.Sprintf("127.0.0.1:%d", site13)}
 	for name, o := range map[string]inbound.ShadowSocksOption{
-		"m-ss-http":  {SimpleObfs: inbound.SimpleObfs{Enable: true, Mode: "http"}},
-		"m-ss-tls":   {SimpleObfs: inbound.SimpleObfs{Enable: true, Mode: "tls"}},
-		"m-ss-stls2": {ShadowTLS: inbound.ShadowTLS{Enable: true, Version: 2, Password: "s", Handshake: borrow}},
-		"m-ss-stls3": {ShadowTLS: inbound.ShadowTLS{Enable: true, Version: 3, Users: []inbound.ShadowTLSUser{{Name: "u", Password: "s"}}, Handshake: borrow}},
-		"m-ss-rest":  {ResTLS: inbound.ResTLS{Enable: true, Password: "s", Dest: fmt.Sprintf("127.0.0.1:%d", site13)}},
+		"m-ss-http":   {SimpleObfs: inbound.SimpleObfs{Enable: true, Mode: "http"}},
+		"m-ss-tls":    {SimpleObfs: inbound.SimpleObfs{Enable: true, Mode: "tls"}},
+		"m-ss-stls2":  {ShadowTLS: inbound.ShadowTLS{Enable: true, Version: 2, Password: "s", Handshake: borrow}},
+		"m-ss-stls3":  {ShadowTLS: inbound.ShadowTLS{Enable: true, Version: 3, Users: []inbound.ShadowTLSUser{{Name: "u", Password: "s"}}, Handshake: borrow}},
+		"m-ss-rest":   {ResTLS: inbound.ResTLS{Enable: true, Password: "s", Dest: fmt.Sprintf("127.0.0.1:%d", site13)}},
+		"m-ss-rest12": {ResTLS: inbound.ResTLS{Enable: true, Password: "s", Dest: fmt.Sprintf("127.0.0.1:%d", site12), RestlsScript: script}},
 	} {
 		o.BaseOption, o.Cipher, o.Password, o.UDP = base(name, tcp(name)), "aes-256-gcm", e2ePass, true
 		l, err := inbound.NewShadowSocks(&o)
@@ -371,12 +374,14 @@ func TestThirdStage(t *testing.T) {
 	add(thirdCase{name: "shadowsocks obfs of sing-box", from: sb("shadowsocks", tcp("m-ss-tls"), obj{"method": "aes-256-gcm", "password": e2ePass, "plugin": "obfs-local", "plugin_opts": "obfs=tls;obfs-host=example.com"})})
 	add(thirdCase{name: "shadowsocks obfs link", link: fmt.Sprintf("ss://aes-256-gcm:%s@127.0.0.1:%d?plugin=obfs-local%%3Bobfs%%3Dhttp%%3Bobfs-host%%3Dexample.com#x", e2ePass, tcp("m-ss-http"))})
 	add(thirdCase{name: "shadowsocks restls", from: shadow("m-ss-rest", "restls", obj{"host": "test.local", "password": "s", "version-hint": "tls13", "skip-cert-verify": true}), udp: true})
+	add(thirdCase{name: "shadowsocks restls tls 1.2", from: shadow("m-ss-rest12", "restls", obj{"host": "test.local", "password": "s", "version-hint": "tls12", "restls-script": script, "skip-cert-verify": true}), udp: true})
 	add(thirdCase{name: "shadowsocks udp over tcp", from: sb("shadowsocks", tcp("ss"), obj{"method": "2022-blake3-aes-128-gcm", "password": e2eSS128, "udp_over_tcp": true}), udp: true})
 
 	for _, transport := range []string{"tcp", "udp"} {
 		add(thirdCase{name: "mieru " + transport, from: clash("mieru", port["m-mieru-"+transport], obj{"transport": map[string]string{"tcp": "TCP", "udp": "UDP"}[transport], "username": "u", "password": e2ePass}), udp: true})
 	}
 	add(thirdCase{name: "mieru no wait", from: clash("mieru", tcp("m-mieru-tcp"), obj{"transport": "TCP", "username": "u", "password": e2ePass, "handshake-mode": "HANDSHAKE_NO_WAIT", "multiplexing": "MULTIPLEXING_HIGH"}), udp: true})
+	add(thirdCase{name: "mieru range", from: clash("mieru", 0, obj{"port-range": fmt.Sprintf("%d-%d", tcp("m-mieru-tcp"), tcp("m-mieru-tcp")), "transport": "TCP", "username": "u", "password": e2ePass}), udp: true})
 	add(thirdCase{name: "mieru link", link: fmt.Sprintf("mierus://u:%s@127.0.0.1?port=%d&protocol=TCP#x", e2ePass, tcp("m-mieru-tcp"))})
 
 	add(thirdCase{name: "sudoku", from: clash("sudoku", tcp("m-sudoku"), obj{"key": "a key"}), udp: true})
@@ -399,15 +404,37 @@ func TestThirdStage(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { runThird(t, e, c) })
 	}
+	t.Run("hysteria 1 changes ports", func(t *testing.T) {
+		via := &mapper{to: uint16(udp("hy1")), ports: map[uint16]bool{}}
+		c := thirdCase{via: via, udp: true, from: sb("hysteria", udp("hy1"), obj{"server_ports": []string{"20000:29999"}, "hop_interval": "5s", "auth_str": e2ePass, "up_mbps": 500, "down_mbps": 500, "tls": clientTLS("hysteria")})}
+		runThird(t, e, c)
+		set, _ := thirdSet(t, c)
+		defer set.Close()
+		o, err := set.Outbound("x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		via.mu.Lock()
+		clear(via.ports)
+		via.mu.Unlock()
+		for end := time.Now().Add(11 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+			if err := nativeGet(e, o, "127.0.0.1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		via.mu.Lock()
+		defer via.mu.Unlock()
+		if len(via.ports) < 2 || via.ports[uint16(udp("hy1"))] {
+			t.Errorf("the ports: %v", via.ports)
+		}
+	})
 }
 
-func runThird(t *testing.T, e *e2eEnv, c thirdCase) {
-	if raceDetector && strings.Contains(c.name, "restls") {
-		t.Skip("restls-client-go reads a counter without a lock, only to print it when debugging")
-	}
+// thirdSet puts the server of the case through the importer.
+func thirdSet(t *testing.T, c thirdCase) (set *config.Set, id string) {
+	t.Helper()
 	r := &importer.Result{}
-	id := "x"
-	if c.link != "" {
+	if id = "x"; c.link != "" {
 		r, id = importer.Links(c.link), "1"
 	} else {
 		raw, err := json.Marshal(obj{"outbounds": append([]obj{c.from}, c.more...)})
@@ -421,10 +448,18 @@ func runThird(t *testing.T, e *e2eEnv, c thirdCase) {
 	if len(r.Warnings) > 0 {
 		t.Fatalf("the importer: %q", r.Warnings)
 	}
-	set, err := config.NewSet(r.Servers, config.Env{})
+	set, err := config.NewSet(r.Servers, config.Env{Direct: c.via})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return set, id
+}
+
+func runThird(t *testing.T, e *e2eEnv, c thirdCase) {
+	if raceDetector && strings.Contains(c.name, "restls") {
+		t.Skip("restls-client-go reads a counter without a lock, only to print it when debugging")
+	}
+	set, id := thirdSet(t, c)
 	defer set.Close()
 	o, err := set.Outbound(id)
 	if err != nil {

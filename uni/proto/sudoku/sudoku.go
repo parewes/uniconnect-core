@@ -90,19 +90,14 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 	return s, nil
 }
 
-// seedOf is the same for the private key of a client and the public key of its server.
+// seedOf is the same for the private key of a client and the public key of its server. A private key is tried first, as
+// the program of the authors does: half of them look like a public key too, and hardly any public key is a private one.
 func seedOf(key string) string {
-	b, err := hex.DecodeString(key)
-	if err != nil {
-		return key
+	if p, err := record.RecoverPublicKey(key); err == nil {
+		return record.EncodePoint(p)
 	}
-	if len(b) == 32 {
+	if b, err := hex.DecodeString(key); err == nil && len(b) == 32 {
 		if p, err := new(edwards25519.Point).SetBytes(b); err == nil {
-			return hex.EncodeToString(p.Bytes())
-		}
-	}
-	if len(b) == 32 || len(b) == 64 {
-		if p, err := record.RecoverPublicKey(key); err == nil {
 			return record.EncodePoint(p)
 		}
 	}
