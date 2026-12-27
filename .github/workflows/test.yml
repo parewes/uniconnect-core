@@ -2,8 +2,10 @@
 name: test
 on:
   push:
-    branches: [main, cross-platform]
+    branches: [main, cross-platform, own-engine]
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,10 +19,41 @@ jobs:
       - name: Protocol tests
         # the failing lines also go into an annotation: it is readable without signing in, the full log is not
         run: |
-          go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m ./... > test.log 2>&1 || {
+          go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m -skip '^TestNativeEngine$' ./... > test.log 2>&1 || {
             cat test.log
             short() { cut -c1-250 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
             echo "::error::$(grep -E '^ *--- FAIL|_test\.go:[0-9]+:|^FAIL|^panic|^fatal error' test.log | head -n 30 | short)...%0A$(tail -n 10 test.log | short)"
             exit 1
           }
           cat test.log
+
+  # The engine of our own (uni/). A job of its own: its results must not hide those of the engines in use.
+  own-engine:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: plain, flags: '' }
+          - { name: race, flags: '-race' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Own engine (${{ matrix.name }})
+        run: |
+          bad=0
+          run() { # name, arguments of go test
+            name="$1"; shift
+            go test ${{ matrix.flags }} -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 12m -v "$@" > "$name.log" 2>&1 || bad=1
+            cat "$name.log"
+            esc() { cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
+            pass=$(grep -cE '^ *--- PASS' "$name.log" || true); fail=$(grep -cE '^ *--- FAIL' "$name.log" || true); skip=$(grep -cE '^ *--- SKIP' "$name.log" || true)
+            echo "::notice title=$name ${{ matrix.name }}::passed $pass, failed $fail, skipped $skip%0A$(grep -E '^ *--- (FAIL|SKIP)' "$name.log" | head -n 60 | esc)"
+            details=$(grep -vE '^ *(=== |--- PASS)|^PASS|^ok ' "$name.log" | grep -E '_test\.go:[0-9]+:|--- FAIL|^FAIL|^panic|^fatal error|DATA RACE|\.go:[0-9]+ \+0x|cannot|undefined' | head -n 90 | esc || true)
+            if [ -n "$details" ]; then echo "::error title=$name ${{ matrix.name }}::$details"; fi
+          }
+          run units ./uni/...
+          run servers -run '^TestNativeEngine$' ./unicore
+          exit $bad
