@@ -278,6 +278,14 @@ func varint(b []byte) (v uint64, n int) {
 
 // readQUIC says whether b is the first packet of a QUIC connection and finds the name in it, if the whole of it is there.
 func readQUIC(b []byte) (host string, initial bool) {
+	plain, initial := openQUIC(b)
+	var c cryptoData
+	c.add(plain)
+	return c.name(), initial
+}
+
+// openQUIC decrypts the first packet of a QUIC connection.
+func openQUIC(b []byte) (plain []byte, initial bool) {
 	if len(b) < 7 {
 		return
 	}
@@ -327,18 +335,21 @@ func readQUIC(b []byte) (host string, initial bool) {
 	for j := range 4 {
 		nonce[8+j] ^= byte(number >> (24 - 8*j))
 	}
-	plain, err := keys.aead.Open(nil, nonce, p[i+numberLen:], p[:i+numberLen])
-	if err != nil {
-		return
+	if plain, err := keys.aead.Open(nil, nonce, p[i+numberLen:], p[:i+numberLen]); err == nil {
+		return plain, true
 	}
-	return cryptoName(plain), true
+	return nil, true
 }
 
-// cryptoName puts the pieces of the ClientHello together: Chrome sends them out of order.
-func cryptoName(b []byte) string {
-	var all [maxHello]byte
-	var have [maxHello]bool
-	end := 0
+// cryptoData is a ClientHello of QUIC: it comes in pieces, those of Chrome out of order.
+type cryptoData struct {
+	all  [maxHello]byte
+	have [maxHello]bool
+	end  int
+}
+
+// add takes the pieces out of a decrypted packet.
+func (c *cryptoData) add(b []byte) {
 	for len(b) > 0 {
 		kind := b[0]
 		b = b[1:]
@@ -348,30 +359,34 @@ func cryptoName(b []byte) string {
 		case 6:
 			at, n := varint(b)
 			size, m := varint(b[n:])
-			if n == 0 || m == 0 || size > uint64(len(b)-n-m) || at+size > maxHello {
-				return ""
+			if n == 0 || m == 0 || size > uint64(len(b)-n-m) || at > maxHello || at+size > maxHello {
+				return
 			}
 			b = b[n+m:]
-			copy(all[at:], b[:size])
+			copy(c.all[at:], b[:size])
 			for i := range size {
-				have[at+i] = true
+				c.have[at+i] = true
 			}
-			end = max(end, int(at+size))
+			c.end = max(c.end, int(at+size))
 			b = b[size:]
 		default:
-			b = nil
+			return
 		}
 	}
-	for _, ok := range have[:end] {
+}
+
+// name is empty until the whole ClientHello is there.
+func (c *cryptoData) name() string {
+	for _, ok := range c.have[:c.end] {
 		if !ok {
 			return ""
 		}
 	}
-	from, to, _, ok := serverName(all[:end])
+	from, to, _, ok := serverName(c.all[:c.end])
 	if !ok {
 		return ""
 	}
-	return strings.ToLower(string(all[from:to]))
+	return strings.ToLower(string(c.all[from:to]))
 }
 
 // ---------- fakes ----------

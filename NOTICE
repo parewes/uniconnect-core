@@ -17,6 +17,14 @@ files concerned name the source at the top.
 * sing-vmess, https://github.com/SagerNet/sing-vmess, GPL-3.0
   VMess, XUDP, details of Vision.
 
+The bypass of blocking (uni/adaptive) is written anew, without code of others. Its ideas and many numbers come from
+
+* zapret, https://github.com/bol-van/zapret, MIT
+* zapret-discord-youtube by Flowseal, https://github.com/Flowseal/zapret-discord-youtube, MIT
+
+On Windows it uses the driver WinDivert by basil00, https://github.com/basil00/WinDivert, LGPL-3.0 or GPL-2.0. The driver is
+not part of this repository.
+
 Parts outside uni/ that existed before keep the notices they have; dnsttout is adapted from dnstt by David Fifield (public
 domain).
 

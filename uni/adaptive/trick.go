@@ -1,7 +1,6 @@
 package adaptive
 
 import (
-	"encoding/binary"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -10,7 +9,7 @@ import (
 // Strategy is how the beginning of a connection is sent so that a box on the way does not recognise it. The server always
 // gets exactly what the program has sent.
 //
-// The ideas and most of the numbers are those of zapret by bol-van and of the collection by Flowseal; the code is our own.
+// The ideas and most of the numbers are those of zapret by bol-van and of the collection by Flowseal; the code is our own, see NOTICE.
 type Strategy struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -23,7 +22,7 @@ type Strategy struct {
 
 	// UDP.
 	Grow   int  `json:"grow,omitempty"`   // so many zeros after the first packet: QUIC does not look at them
-	Decoy  bool `json:"decoy,omitempty"`  // an empty packet of QUIC version 2 with the same connection id
+	Decoy  bool `json:"decoy,omitempty"`  // an empty packet of QUIC version 2
 	Refuse bool `json:"refuse,omitempty"` // no QUIC at all: browsers go over to TCP at once
 }
 
@@ -261,9 +260,7 @@ func (s *Strategy) udp(p *packet) [][]byte {
 	}
 	data := p.payload()
 	if s.Decoy {
-		if b := decoy(data); b != nil {
-			out = append(out, p.remake(change{payload: b}))
-		}
+		out = append(out, p.remake(change{payload: decoy()}))
 	}
 	if s.Grow > 0 && len(data)+s.Grow <= 1400 {
 		data = append(slices.Clone(data), make([]byte, s.Grow)...)
@@ -271,17 +268,14 @@ func (s *Strategy) udp(p *packet) [][]byte {
 	return append(out, p.remake(change{payload: data}))
 }
 
-// decoy looks like a first packet of QUIC version 2 of the same connection; there is nothing in it.
-func decoy(b []byte) []byte {
-	if len(b) < 1200 || binary.BigEndian.Uint32(b[1:]) != 1 {
-		return nil
-	}
-	end := 6 + int(b[5])
-	if end += 1 + int(b[end]); end > 47 {
-		return nil
-	}
+// decoy looks like the first packet of a connection of QUIC version 2; there is nothing in it. Its connection ids are its
+// own: with those of the real one a server takes it for the beginning and does not listen to the real one.
+func decoy() []byte {
 	out := make([]byte, 1200)
-	copy(out, []byte{0xd0, 0x6b, 0x33, 0x43, 0xcf})
-	copy(out[5:], b[5:end])
+	copy(out, []byte{0xd0, 0x6b, 0x33, 0x43, 0xcf, 8})
+	out[14] = 8
+	for i := range 8 {
+		out[6+i], out[15+i] = byte(rand.Uint32()), byte(rand.Uint32())
+	}
 	return out
 }

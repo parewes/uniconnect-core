@@ -111,7 +111,7 @@ func newAdaptiveRig(t *testing.T) *adaptiveRig {
 
 func (r *adaptiveRig) config(on bool, rules ...any) []byte {
 	cfg := obj{
-		"version": 3, "log": obj{"level": "info", "output": r.log()}, "inbounds": r.inbounds,
+		"version": 3, "log": obj{"level": "debug", "output": r.log()}, "inbounds": r.inbounds,
 		"dns":      obj{"profiles": []any{obj{"id": "plain", "servers": []string{r.dns}}}, "default": "plain", "direct": "plain"},
 		"services": []any{obj{"id": "forum", "match": "domain:forum.example", "route": "direct"}},
 		"rules":    rules,
@@ -136,6 +136,10 @@ func (r *adaptiveRig) start() {
 		if r.t.Failed() {
 			b, _ := os.ReadFile(r.log())
 			r.t.Logf("the log of the core:\n%s", b[max(0, len(b)-6000):])
+			for _, x := range [][]string{{"rule"}, {"route", "show", "table", "all"}, {"addr"}} {
+				out, _ := exec.Command("ip", x...).CombinedOutput()
+				r.t.Logf("ip %v:\n%s", x, out)
+			}
 		}
 	})
 	if err := inst.Start(); err != nil {

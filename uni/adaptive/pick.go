@@ -303,11 +303,11 @@ func (r Result) String() string {
 	case StatePartial:
 		return fmt.Sprintf("%s (%s) opens %d of %d, %d without it", r.Strategy, r.Name, r.Open, r.Of, r.Before)
 	case StateOffline:
-		return "there is no internet, the search is put off"
+		return "there is no internet, the search is put off: " + r.Error
 	case StateSet:
 		return r.Strategy + " (" + r.Name + "), cannot be checked"
 	}
-	return fmt.Sprintf("nothing has helped, attempts: %d; perhaps it is blocked by addresses", r.Attempts)
+	return fmt.Sprintf("nothing has helped, attempts: %d; perhaps it is blocked by addresses: %s", r.Attempts, r.Error)
 }
 
 // part finds how to open one part of a service, and sets it.
@@ -367,7 +367,10 @@ func (p *Picker) part(ctx context.Context, network string, s *Service, part stri
 		}
 	}
 	if r.Before == 0 && len(p.env.Control) > 0 && part == Web {
-		if open, _ := p.try(ctx, "", part, p.env.Control, nil); open == 0 {
+		if open, err := p.try(ctx, "", part, p.env.Control, nil); open == 0 {
+			if err != nil {
+				r.Error = err.Error()
+			}
 			r.State = StateOffline
 			return r
 		}

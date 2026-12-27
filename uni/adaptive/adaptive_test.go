@@ -472,7 +472,7 @@ func TestEngine(t *testing.T) {
 		}
 	}
 	t.Run("a hello in two packets", func(t *testing.T) {
-		e := engine("overlap")
+		e := engine("overlap-many")
 		in := c.packets(big, 1400)
 		if len(in) != 2 {
 			t.Fatalf("%d packets", len(in))

@@ -31,8 +31,7 @@ uni/importer/     sing-box JSON, Xray JSON, Clash YAML/JSON, ссылки → в
 uni/route/        маршрутизация
 uni/dns/          DNS: кэш, профили, FakeIP
 uni/tun/          TUN и сетевой стек
-uni/adaptive/     управление сетевыми стратегиями (вместо winws2, BAT и Lua)
-uni/adaptive/divert/   WinDivert в Windows, NFQUEUE в Linux
+uni/adaptive/     обход блокировок для выбранных сервисов (вместо winws2, BAT и Lua): WinDivert в Windows, NFQUEUE в Linux
 unblock/ dnsttout/ balanceout/   собственные модули; переходят на интерфейсы uni, поведение прежнее
 ```
 
@@ -63,7 +62,7 @@ ShadowTLS под Shadowsocks. Отдельных «detour», «dialerProxy» и 
   "dns":      { "profiles": [ { "id": "ai", "servers": ["https://…/dns-query"], "via": "nl", "ip": "prefer4" } ], "default": "main" },
   "services": [ { "id": "claude", "domains": ["…"], "ips": [], "apps": ["…"], "route": "nl", "dns": "ai" } ],
   "rules":    [ { "app": ["game.exe"], "route": "direct" }, { "domain": ["example.com"], "route": "nl", "priority": 50 } ],
-  "adaptive": { "enabled": true, "services": ["discord"] },
+  "adaptive": { "services": ["discord"], "driver": "…", "state": "adaptive.json" },
   "inbounds": [ { "type": "tun" }, { "type": "mixed", "listen": "127.0.0.1", "port": 10808 } ]
 }
 ```
@@ -103,11 +102,15 @@ ChatGPT, Gemini и других) — свои профили. Кэш разде�
 Заменяет `winws2`, Cygwin, Lua и BAT. Остаётся только подписанный драйвер WinDivert: перехват пакетов в Windows без драйвера
 невозможен, а свой требует подписи Microsoft.
 
-* **Приёмы** — функции Go над пакетом: `fake`, `split`, `disorder`, `hostfake`, `fakedsplit`, `seqovl`, `udplen`, `syndata`,
-  `wssize`, `resend`, `quic-version`. Стратегия — короткий список приёмов с параметрами, а не строка командной строки.
+* **Приёмы** — функции Go над пакетом (`trick.go`): поддельные пакеты, разрезание, перестановка, ложное имя, ложные фрагменты, наложение,
+  длина и версия QUIC, отказ от QUIC. Стратегия — короткий список приёмов с параметрами, а не строка командной строки. 14 для TCP,
+  5 для QUIC, одна для голоса. Подделку сервер обязан отбросить; если это нельзя гарантировать (Windows обычно не ставит отметки времени
+  TCP), стратегия пропускается.
   Идеи и параметры взяты из zapret (bol-van) и сборки Flowseal, об этом сказано в `NOTICE`.
-* **Область.** Фильтр ставится только на адреса и порты выбранных сервисов. Остальные программы, локальная сеть и VPN не
-  затрагиваются. Общей фрагментации нет.
+* **Область.** Из ядра системы забирается только то, что может быть началом соединения. Чьё оно, решает имя сайта, адрес или программа;
+  чужое уходит как пришло. Соединения через ядро помечены заранее, собственные соединения с серверами узнаются по программе и не
+  меняются. Общей фрагментации нет.
+* **Один на всё ядро** (`policyout.Guard`): смена правил и серверов его не перезапускает, поиск не начинается заново.
 * **Результат на сервис и сеть.** У сервиса есть обязательные пути (сайт, API, голос по UDP). Подбор:
   1. запомненное для этой сети → проверить;
   2. без приёмов → если всё открывается, модуль для сервиса не нужен;
@@ -141,7 +144,7 @@ Tailscale, ZeroTier и EasyTier — не протоколы, а целые чу�
 | Сейчас в Desktop | Станет в ядре |
 |---|---|
 | `logic/singbox.go`, `logic/xray.go` — сборка конфигов движков | `servers`, `services`, `rules` формата 3 |
-| `zapret*.go` — разбор BAT, запуск winws2, подбор | `adaptive.status`, `adaptive.pick(service)`, `adaptive.stop` |
+| `zapret*.go` — разбор BAT, запуск winws2, подбор | раздел `adaptive`, команды `adaptive <номер>` и `adaptive <номер> <сервис>` — уже есть |
 | `tgws.go` | включение сервиса `telegram` |
 | `dnsplan.go`, часть `diagnose.go` | `dns.status`, `diagnose` |
 | выбор «на каком ядре запускать» | исчезает |
@@ -157,7 +160,9 @@ Tailscale, ZeroTier и EasyTier — не протоколы, а целые чу�
   `services`, `rules`, `dns`. Порядок правил, DNS-серверы для каждого маршрута и определение программ он больше не собирает;
 * `services` — каталог для страницы «Маршрутизация»; свой, более новый, передаётся полем `catalog`;
 * `explain` — ответ на вопрос «почему этот сайт идёт сюда». У открытых соединений причина уже есть в поле `rule` прежнего API;
-* YouTube, Telegram и Zapret в этот формат пока не переносятся: ими по-прежнему управляет Desktop.
+* Discord, Roblox, Spotify и свои сайты вместо Zapret: сервис с `route: direct` и раздел `adaptive`. Desktop при этом не запускает winws2
+  для тех же сервисов;
+* YouTube и Telegram пока остаются за Desktop.
 
 ## Чем проверять
 

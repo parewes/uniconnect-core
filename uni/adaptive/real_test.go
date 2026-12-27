@@ -106,17 +106,30 @@ func (b *box) stops(raw []byte) bool {
 	return f.blocked
 }
 
-// quicBox believes the first hello it can read.
+// quicBox believes the first hello it can put together: every connection id is a connection of its own.
 func quicBox(out [][]byte) bool {
+	hellos := map[string]*cryptoData{}
 	for _, b := range out {
 		p, _ := parsePacket(b)
-		if h, ok := readDatagram(p.payload()); ok && h.kind == kindQUIC && h.host != "" {
-			return h.host == blocked
+		data := p.payload()
+		plain, initial := []byte(nil), false
+		if len(data) >= 1200 {
+			plain, initial = openQUIC(data)
+		}
+		if !initial {
+			continue
+		}
+		id := string(data[6 : 6+int(data[5])])
+		if hellos[id] == nil {
+			hellos[id] = &cryptoData{}
+		}
+		hellos[id].add(plain)
+		if host := hellos[id].name(); host != "" {
+			return host == blocked
 		}
 	}
 	return false
 }
-
 func certificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -398,6 +411,13 @@ func TestRealQUIC(t *testing.T) {
 	r := newReal(t)
 	if err := r.try(r.prober, Quic, blocked, nil); err != nil {
 		t.Fatalf("without a box: %v", err)
+	}
+	r.box.set(quicBox)
+	if err := r.try(r.prober, Quic, blocked, nil); err == nil {
+		t.Error("the box does not block: the test proves nothing")
+	}
+	if err := r.try(r.prober, Quic, free, nil); err != nil {
+		t.Errorf("the box blocks another site too: %v", err)
 	}
 	good := 0
 	for i := range quicStrategies {
