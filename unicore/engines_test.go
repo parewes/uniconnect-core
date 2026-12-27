@@ -19,7 +19,7 @@ func TestEngineChoice(t *testing.T) {
 	}
 	xray := func(stream obj, more ...any) obj {
 		return obj{"type": "xray", "outbounds": append([]any{obj{"tag": "node", "protocol": "vless", "streamSettings": stream,
-			"settings": obj{"vnext": []any{obj{"address": "example.com", "port": 443, "users": []any{obj{"id": e2eUUID, "encryption": "none"}}}}}}}, more...)}
+			"settings": obj{"vnext": []any{obj{"address": "10.1.1.1", "port": 443, "users": []any{obj{"id": e2eUUID, "encryption": "none"}}}}}}}, more...)}
 	}
 	clash := func(typ string, extra obj) obj {
 		p := obj{"name": "p", "type": typ, "server": "example.com", "port": 443, "udp": true}
@@ -85,9 +85,9 @@ func TestEngineChoice(t *testing.T) {
 		{"balancer", with(xray(nil), "balancer", obj{"selector": []string{"node"}}), "balancer"},
 		{"snell", clash("snell", obj{"psk": "p", "version": 3}), "not in the new engine"},
 		{"uot of clash", clash("ss", obj{"cipher": "aes-128-gcm", "password": "p", "udp-over-tcp": true}), "udp-over-tcp"},
-		{"several wireguard servers", clash("wireguard", with(wg, "peers", []any{
+		{"several wireguard servers", clash("wireguard", obj{"ip": "10.8.0.2", "private-key": key, "peers": []any{
 			obj{"server": "1.1.1.1", "port": 1, "public-key": key, "allowed-ips": []string{"10.0.0.0/8"}},
-			obj{"server": "1.1.1.2", "port": 1, "public-key": pbk + "=", "allowed-ips": []string{"0.0.0.0/0"}}})), "several servers"},
+			obj{"server": "1.1.1.2", "port": 1, "public-key": key, "allowed-ips": []string{"0.0.0.0/0"}}}}), "several servers"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			c.out["tag"] = "s"
@@ -117,5 +117,16 @@ func TestEngineChoice(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Xray refuses VLESS that anybody on the way could read. The new engine must not be a way around that.
+func TestNoOpenVLESS(t *testing.T) {
+	for _, address := range []string{"example.com", "8.8.8.8"} {
+		raw, _ := json.Marshal(obj{"outbounds": []any{obj{"type": "xray", "tag": "s", "outbounds": []any{obj{"protocol": "vless",
+			"settings": obj{"address": address, "port": 443, "id": e2eUUID, "encryption": "none"}}}}}})
+		if err := Check(raw); err == nil {
+			t.Errorf("%s: accepted", address)
+		}
 	}
 }

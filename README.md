@@ -142,14 +142,19 @@ and a reclaimer that gives memory back as soon as traffic stops — Go alone wou
 Ready binaries for every platform are in [Releases](https://github.com/parewes/uniconnect-core/releases/latest).
 
 ```
-uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N] [--no-reclaim]
+uniconnect-core run -c config.json [-D dir] [--stop-on-stdin-close] [--memory-limit MiB] [--gc-percent N] [--no-reclaim] [--old-engines]
 uniconnect-core check -c config.json
 uniconnect-core protocols
+uniconnect-core engines -c config.json
 uniconnect-core version
 ```
 
 `--stop-on-stdin-close` stops the core cleanly when its stdin closes — the way to stop a child process on Windows
 so the TUN adapter is removed in time.
+
+A server runs on the engine of UniConnect itself (package `uni`) if everything it uses has been tested there, otherwise
+on sing-box, Xray or mihomo. `engines` shows which server runs on what and why; `--old-engines` keeps all of them on the
+old ones. What has been tested: [docs/STATUS.md](docs/STATUS.md).
 
 | System | File |
 |---|---|

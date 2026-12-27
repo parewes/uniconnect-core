@@ -195,6 +195,9 @@ func read(ctx context.Context, typ string, options any, dial option.DialerOption
 	if s.Via != "" {
 		return nil, nil, errors.New("a chain inside of one outbound stays on the old engine")
 	}
+	if typ == "xray" && s.Protocol == config.VLESS && s.TLS == nil && !private(s.Address) {
+		return nil, nil, errors.New("VLESS without encryption: Xray lets it go only to private addresses") // and says so itself
+	}
 	if typ == "clash" { // mihomo carries UDP only if told to, except for these two
 		if p, _ := m["proxy"].(map[string]any); p["udp"] != true && s.Protocol != config.Hysteria && s.Protocol != config.Tuic {
 			networks = []string{N.NetworkTCP}
@@ -204,6 +207,11 @@ func read(ctx context.Context, typ string, options any, dial option.DialerOption
 		networks = []string{N.NetworkTCP}
 	}
 	return s, networks, nil
+}
+
+func private(address string) bool {
+	ip, err := netip.ParseAddr(strings.Trim(address, "[]"))
+	return err == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 }
 
 func hasDomain(s *config.Server) bool {

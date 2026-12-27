@@ -29,13 +29,18 @@ jobs:
 
   # The engine of our own (uni/). A job of its own: its results must not hide those of the engines in use.
   own-engine:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Own engine
+        shell: bash
         run: |
           bad=0
           esc() { cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
@@ -44,13 +49,21 @@ jobs:
             go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 12m -v "$@" > "$name.log" 2>&1 || bad=1
             cat "$name.log"
             pass=$(grep -cE '^ *--- PASS' "$name.log" || true); fail=$(grep -cE '^ *--- FAIL' "$name.log" || true); skip=$(grep -cE '^ *--- SKIP' "$name.log" || true)
-            echo "::notice title=$name::passed $pass, failed $fail, skipped $skip%0A$(grep -E '^ *--- (PASS|FAIL|SKIP)' "$name.log" | head -n 90 | esc)"
+            echo "::notice title=$name $RUNNER_OS::passed $pass, failed $fail, skipped $skip%0A$(grep -E '^ *--- (PASS|FAIL|SKIP)' "$name.log" | head -n 90 | esc)"
             details=$(grep -E '_test\.go:[0-9]+:|^ *--- FAIL|^FAIL|^panic|^fatal error|cannot|undefined' "$name.log" | head -n 90 | esc || true)
-            if [ -n "$details" ]; then echo "::error title=$name::$details"; fi
+            if [ -n "$details" ]; then echo "::error title=$name $RUNNER_OS::$details"; fi
           }
           run units ./uni/... ./uniout/...
           run servers -run '^TestNativeEngine$' ./unicore
-          run program -run '^(TestEngineChoice|TestE2EProtocols|TestE2EProtocolsOldEngines|TestReload.*|TestRenew)$' ./unicore
+          run program -run '^(TestEngineChoice|TestNoOpenVLESS|TestE2EProtocols|TestE2EProtocolsOldEngines|TestReload.*|TestRenew)$' ./unicore
+          # the command line: the same config with the new engine and without it
+          echo '{"outbounds":[{"type":"trojan","tag":"a","server":"example.com","server_port":443,"password":"p","tls":{"enabled":true}},{"type":"direct","tag":"d"}]}' > engines.json
+          go build -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -o core.bin . || bad=1
+          new=$(./core.bin engines -c engines.json | tr -d ' \r\n') || bad=1
+          old=$(./core.bin engines -c engines.json --old-engines | tr -d ' \r\n') || bad=1
+          echo "::notice title=command engines $RUNNER_OS::$new%0A$old"
+          case "$new" in *'"engine":"uniconnect"'*) ;; *) bad=1 ;; esac
+          case "$old" in *'"engine":"sing-box"'*) ;; *) bad=1 ;; esac
           exit $bad
 
   # The same with the race detector. The servers in the tests are the old engines, and they have races of their own, so
@@ -80,7 +93,7 @@ jobs:
           if grep -qE '^ *--- FAIL|^FAIL|^panic|^fatal error' units.log servers.log; then
             errors=$(grep -hE '^ *--- FAIL|_test\.go:[0-9]+:|^panic|^fatal error|^FAIL|race detected' units.log servers.log | head -n 60)
           fi
-          echo "::notice title=race::passed $(cat units.log servers.log | grep -cE '^ *--- PASS' || true), failed $(cat units.log servers.log | grep -cE '^ *--- FAIL' || true), skipped $(cat units.log servers.log | grep -cE '^ *--- SKIP' || true); reports: $total, with our code: $ours"
+          echo "::notice title=race::passed $(cat units.log servers.log | grep -cE '^ *--- PASS' || true), failed $(cat units.log servers.log | grep -cE '^ *--- FAIL' || true), skipped $(cat units.log servers.log | grep -cE '^ *--- SKIP' || true); reports: $total, with our code: $ours; the whole program: passed $(grep -cE '^ *--- PASS' program.log || true), failed $(grep -cE '^ *--- FAIL' program.log || true)"
           if [ "$ours" != 0 ]; then echo "::error title=races with our code::$(grep -vE '^ *$' ours.txt | grep -vE '/(testing|runtime|proc)/?[a-z_]*\.go' | head -n 130 | esc)"; fi
           if [ -n "$errors" ]; then echo "::error title=errors under the race detector::$(echo "$errors" | esc)"; fi
           [ "$ours" = 0 ] && [ -z "$errors" ]
