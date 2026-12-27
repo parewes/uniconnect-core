@@ -3,6 +3,10 @@
 ## Unreleased
 
 * `unblock` outbound, `balance` group and the `probe` command (used by UniConnect 2.0).
+* An engine of our own (package `uni`): VLESS, VMess, Trojan, Shadowsocks, SOCKS, HTTP, Hysteria 2, TUIC, WireGuard, AmneziaWG, AnyTLS.
+  Servers run on it if everything they use has been tested; `engines` shows which do, `--old-engines` switches it off.
+* Configs of version 3: services, rules, DNS profiles; commands `services` and `explain`.
+* `adaptive` in configs of version 3: chosen services get through blocking by name without a server; command `adapt`.
 
 ## v2.0.0 — 2026-12-02
 

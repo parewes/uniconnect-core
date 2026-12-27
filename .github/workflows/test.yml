@@ -110,6 +110,8 @@ jobs:
           go test -c -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -o adaptive.test.exe ./uni/adaptive
           UNICONNECT_WIRE=1 ./adaptive.test.exe -test.v -test.timeout 10m -test.run '^TestReal' > wire.log 2>&1 || bad=1
           UNICONNECT_OUTSIDE=1 ./adaptive.test.exe -test.v -test.timeout 8m -test.run '^TestOutside$' > outside.log 2>&1 || bad=1
+          go test -c -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -o unicore.test.exe ./unicore
+          UNICONNECT_OUTSIDE=1 ./unicore.test.exe -test.v -test.timeout 8m -test.run '^TestAdaptiveWindows$' >> outside.log 2>&1 || bad=1
           cat wire.log outside.log
           echo "::notice title=bypass $RUNNER_OS::$(grep -hE '^ *--- |REAL' wire.log | sed -E 's/^ *[a-z_]+_test\.go:[0-9]+: //' | head -n 90 | esc)"
           echo "::notice title=real sites $RUNNER_OS::$(grep -hE '^ *--- |REAL' outside.log | sed -E 's/^ *[a-z_]+_test\.go:[0-9]+: //' | esc)"

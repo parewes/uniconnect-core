@@ -65,15 +65,16 @@ var (
 	both = Fool{Time: 600000, MD5: true}
 )
 
-// strategies are tried in this order: different ways first, then their variants. What does not suit a connection (no
-// timestamps) is skipped, see Strategy.fits.
+// strategies are tried in this order: different ways first, then their variants. Those with an overlap come later: the
+// servers of some big sites (seen at the CDNs of Spotify and Roblox) do not always take it. What does not suit a connection
+// (no timestamps) is skipped, see Strategy.fits.
 var tcpStrategies = []Strategy{
-	{ID: "overlap", Name: "Разрезание с наложением", Cut: &Cut{Kind: cutSplit, At: []string{"1"}, Overlap: 681, Host: decoyHost}},
 	{ID: "fake-old", Name: "Подмена и перестановка", Fakes: []Fake{{Repeat: 11, Fool: old}, {Host: decoyHost, Repeat: 11, Fool: old}}, Cut: &Cut{Kind: cutDisorder, At: []string{"1", "midsld"}}},
 	{ID: "host-past", Name: "Ложное имя сайта", Cut: &Cut{Kind: cutHost, Host: decoyHost, Repeat: 4, Fool: past}},
 	{ID: "fake-past", Name: "Подмена пакетов", Fakes: []Fake{{Host: decoyHost, Repeat: 8, Fool: past}}},
 	{ID: "faked-old", Name: "Ложные фрагменты", Fakes: []Fake{{Host: decoyHost, Repeat: 8, Fool: old}}, Cut: &Cut{Kind: cutFaked, At: []string{"midsld"}, Repeat: 6, Fool: old}},
 	{ID: "disorder", Name: "Перестановка частей", Cut: &Cut{Kind: cutDisorder, At: []string{"1", "midsld-1"}, ZeroID: true}},
+	{ID: "overlap", Name: "Разрезание с наложением", Cut: &Cut{Kind: cutSplit, At: []string{"1"}, Overlap: 681, Host: decoyHost}},
 	{ID: "overlap-many", Name: "Разрезание с наложением на много частей", Cut: &Cut{Kind: cutSplit, At: []string{"2", "sld+2", "midsld+2", "endhost-3"}, Overlap: 600, Host: decoyHost}},
 	{ID: "fake-overlap", Name: "Подмена и разрезание", Fakes: []Fake{{Host: decoyHost, Repeat: 8, Fool: past}}, Cut: &Cut{Kind: cutSplit, At: []string{"1"}, Overlap: 681, Host: decoyHost}},
 	{ID: "host-old", Name: "Ложное имя сайта, старые номера", Cut: &Cut{Kind: cutHost, Host: decoyHost, Repeat: 4, Fool: old}},

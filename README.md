@@ -148,6 +148,7 @@ uniconnect-core protocols
 uniconnect-core engines -c config.json
 uniconnect-core services
 uniconnect-core explain -c config.json --domain claude.ai
+uniconnect-core adapt -c config.json
 uniconnect-core version
 ```
 
@@ -159,7 +160,9 @@ on sing-box, Xray or mihomo. `engines` shows which server runs on what and why; 
 old ones. What has been tested: [docs/STATUS.md](docs/STATUS.md).
 
 A config with `"version": 3` says what is wanted (`claude` goes through this server and has this DNS) and leaves the order of the
-rules to the core; `explain` says where a connection would go and why, `services` lists what rules can name. The format:
+rules to the core; `explain` says where a connection would go and why, `services` lists what rules can name. Its
+section `adaptive` gets chosen services through boxes that block them by name, without a server: the core finds a way by itself and
+remembers it for every network (Windows with the driver WinDivert, Linux; needs an administrator). The format:
 [docs/FORMAT3.md](docs/FORMAT3.md) (in Russian).
 
 | System | File |
