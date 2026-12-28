@@ -419,6 +419,12 @@ func TestRealSearch(t *testing.T) {
 		})
 	}
 	// the wire is gone: everything is as it was before
+	looks := func([][]byte) bool { return false }
+	how := find(tcpStrategies, "disorder")
+	r.box.set(looks)
+	if err := r.try(r.prober, Web, blocked, how); err != nil || r.box.untouched(blocked) != 0 {
+		t.Errorf("before the end: %d connections have come without tricks, %v", r.box.untouched(blocked), err)
+	}
 	_ = r.wire.Close()
 	r.box.set(nil)
 	if resp, err := r.ordinary().Get("https://" + blocked + "/"); err != nil {
@@ -426,9 +432,9 @@ func TestRealSearch(t *testing.T) {
 	} else {
 		_ = resp.Body.Close()
 	}
-	r.box.set(boxes["packet"])
-	if err := r.try(r.prober, Web, blocked, find(tcpStrategies, "overlap")); err == nil {
-		t.Error("packets are still changed after the end")
+	r.box.set(looks)
+	if err := r.try(r.prober, Web, blocked, how); err != nil || r.box.untouched(blocked) != 1 {
+		t.Errorf("after the end %d connections of one have come without tricks, %v", r.box.untouched(blocked), err)
 	}
 }
 
