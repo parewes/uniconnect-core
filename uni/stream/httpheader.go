@@ -65,6 +65,15 @@ func (h *HTTPHeader) request() []byte {
 	return append(b, "\r\n"...)
 }
 
+// readAhead is a connection with a reader that stays in front of it.
+type readAhead struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c readAhead) Read(p []byte) (int, error) { return c.r.Read(p) }
+func (c readAhead) CloseWrite() error          { return wire.CloseWrite(c.Conn) }
+
 // httpHeader is the transport "http-header".
 func (s *Stream) httpHeader(ctx context.Context) (net.Conn, error) {
 	c, err := s.connect(ctx)
@@ -72,7 +81,7 @@ func (s *Stream) httpHeader(ctx context.Context) (net.Conn, error) {
 		return nil, err
 	}
 	r := bufio.NewReader(c)
-	return wire.NewHeadConn(wire.Buffered(c, r), s.cfg.Header.request(), func(io.Reader) error {
+	return wire.NewHeadConn(readAhead{c, r}, s.cfg.Header.request(), func(io.Reader) error {
 		for n := 0; n < mostHeader; {
 			line, err := r.ReadSlice('\n')
 			if err != nil {

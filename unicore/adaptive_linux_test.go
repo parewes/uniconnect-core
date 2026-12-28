@@ -156,13 +156,24 @@ func (r *adaptiveRig) start() {
 
 func (r *adaptiveRig) found() adaptive.Result {
 	r.t.Helper()
+	again := 0
 	for end := time.Now().Add(100 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		s := r.inst.Adaptive()
 		if !s.On {
 			r.t.Fatalf("it is off: %+v", s)
 		}
 		if x := s.Services[0]; !x.Searching && !x.At.IsZero() {
-			return x.Parts[adaptive.Web]
+			res := x.Parts[adaptive.Web]
+			if res.State != adaptive.StateFree || again == 3 {
+				return res
+			}
+			// Chrome shuffles its hello. Now and then the name is cut by the end of a packet, and the box of the test misses it.
+			again++
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			if err := r.inst.Adapt(ctx, "forum"); err != nil {
+				r.t.Log(err)
+			}
+			cancel()
 		}
 		if time.Now().After(end) {
 			r.t.Fatalf("it takes too long: %+v", s)

@@ -119,6 +119,9 @@ func (x *multiplexed) stream(ctx context.Context, flags uint16, to uni.Target) (
 				return wire.NewHeadConn(&muxStream{Conn: c, done: sync.OnceFunc(func() { x.release(l) })}, head, muxAnswer), nil
 			}
 			x.release(l)
+			x.mu.Lock()
+			x.drop(l)
+			x.mu.Unlock()
 		}
 		if attempt > 0 || ctx.Err() != nil { // the connection may have died just now: one more
 			return nil, fmt.Errorf("multiplexing: %w", err)

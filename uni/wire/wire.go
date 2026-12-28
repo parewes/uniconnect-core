@@ -144,6 +144,8 @@ type HeadConn struct {
 
 func NewHeadConn(c net.Conn, head []byte, skip func(io.Reader) error) *HeadConn {
 	h := &HeadConn{Conn: c, head: head, skip: skip}
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.timer = time.AfterFunc(headWait, func() { _, _ = h.Write(nil) })
 	return h
 }

@@ -138,7 +138,7 @@ func (v *client) open(ctx context.Context, command byte, to uni.Target) (net.Con
 }
 
 func (v *client) DialTCP(ctx context.Context, to uni.Target) (net.Conn, error) {
-	if p := v.pools.TCP(); p != nil {
+	if p := v.pools.TCP(); p != nil && v.flow == "" { // servers of Xray break a multiplexer with TCP inside of Vision
 		return p.DialTCP(ctx, to)
 	}
 	return v.open(ctx, commandTCP, to)
