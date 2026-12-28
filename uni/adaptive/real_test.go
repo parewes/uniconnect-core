@@ -472,8 +472,13 @@ func TestRealQUIC(t *testing.T) {
 func TestRealVoice(t *testing.T) {
 	r := newReal(t)
 	got := make(chan []byte, 100)
+	server := netip.AddrPortFrom(r.four, 40010)
 	if err := r.inside(func() error {
-		pc, err := net.ListenPacket("udp", netip.AddrPortFrom(r.four, 50010).String())
+		pc, err := net.ListenPacket("udp", server.String())
+		for i := 0; err != nil && i < 20; i++ { // Windows keeps ranges of ports for itself, other ones after every start
+			server = netip.AddrPortFrom(r.four, server.Port()+500)
+			pc, err = net.ListenPacket("udp", server.String())
+		}
 		if err != nil {
 			return err
 		}
@@ -493,7 +498,7 @@ func TestRealVoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.engine.Set("svc", Voice, &voiceStrategy)
-	c, err := net.Dial("udp", netip.AddrPortFrom(r.four, 50010).String())
+	c, err := net.Dial("udp", server.String())
 	if err != nil {
 		t.Fatal(err)
 	}
