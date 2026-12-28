@@ -192,6 +192,19 @@ Windows на ARM.
 `"mux": "v2ray"` или `"gost"`. Мультиплексирование gost relay — `{"type": "raw", "mux": "gost"}`;
 если сервер запущен как `relay+mtcp` без `mux.version`, добавьте `"version": 2`. Без `host_keys` SSH запоминает ключ сервера при первом соединении, до перезапуска ядра.
 
+Шифрование VLESS — поле `encryption` со строкой `mlkem768x25519plus.…`, как в Xray. ECH — раздел в `tls`:
+
+```jsonc
+"tls": { "sni": "example.com", "fingerprint": "chrome", "ech": {} }                                   // ключи из DNS программы
+"tls": { "sni": "example.com", "ech": { "dns": "https://1.1.1.1/dns-query", "name": "other.example" } } // у этого сервера и про это имя
+"tls": { "sni": "example.com", "ech": { "config": "<base64>" } }                                      // ключи известны
+```
+
+Если ключи ECH найти не удалось, соединение не открывается: открыто имя сайта не отправляется.
+
+mKCP — транспорт `mkcp` с разделом `kcp`: `mtu`, `tti`, `up`, `down`, `times`, `buffer` и `masks`. Первая маска стоит рядом с данными, последняя
+видна снаружи: `"masks": [{ "value": "пароль" }, { "header": "wechat" }]`. У XHTTP поверх HTTP/3 в `tls` пишется `"alpn": ["h3"]`.
+
 Протокол `pipe` — только транспорт без своего протокола: сервер с `"via": "<id такого сервера>"` пойдёт сквозь него. Так записывается
 отдельный ShadowTLS из конфигов sing-box.
 
