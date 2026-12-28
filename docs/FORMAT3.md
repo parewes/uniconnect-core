@@ -205,6 +205,10 @@ Windows на ARM.
 mKCP — транспорт `mkcp` с разделом `kcp`: `mtu`, `tti`, `up`, `down`, `times`, `buffer` и `masks`. Первая маска стоит рядом с данными, последняя
 видна снаружи: `"masks": [{ "value": "пароль" }, { "header": "wechat" }]`. У XHTTP поверх HTTP/3 в `tls` пишется `"alpn": ["h3"]`.
 
+Мультиплексирование — раздел `multiplex` у сервера: `"protocol"` — `h2mux`, `smux` или `yamux` для серверов sing-box (`max_connections`,
+`min_streams`, `max_streams`, `padding`, `only_tcp`) и `cool` для VLESS на серверах Xray (`concurrency`, `udp_concurrency`, `udp443`). TCP с
+HTTP-заголовком — транспорт `http-header` с разделом `header`: `method`, `version`, `paths`, `headers`.
+
 Протокол `pipe` — только транспорт без своего протокола: сервер с `"via": "<id такого сервера>"` пойдёт сквозь него. Так записывается
 отдельный ShadowTLS из конфигов sing-box.
 

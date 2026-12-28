@@ -26,7 +26,7 @@ uni/quicx/        единственный QUIC и управление пере
 uni/mux/          мультиплексирование: XUDP / mux.cool, smux, yamux, UoT
 uni/proto/<имя>/  протоколы: vless, vmess, trojan, ss, ssr, socks, http, hysteria, hysteria2, tuic, wg, anytls, ssh, snell, mieru, sudoku,
                   naive, trusttunnel, gost
-uni/group/        selector, urltest, balance
+uni/group/        балансировщики Xray: random, roundRobin, leastPing, leastLoad и замеры; позже selector, urltest, balance
 uni/config/       внутренний формат и его проверка
 uni/importer/     sing-box JSON, Xray JSON, Clash YAML/JSON, ссылки → внутренний формат
 uni/route/        маршрутизация
