@@ -97,7 +97,7 @@ func TestNativeEngine(t *testing.T) {
 	}
 	clients := obj{"clients": []any{obj{"id": e2eUUID}}, "decryption": "none"}
 	reality := obj{"dest": fmt.Sprintf("127.0.0.1:%d", e.tlsTargetPort), "serverNames": []string{"test.local"}, "privateKey": e.realityPriv, "shortIds": []string{"ab"}}
-	cert := obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath}}}
+	cert := obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath, "oneTimeLoading": true}}}
 	startXrayServer(t, obj{
 		"log": obj{"loglevel": "error"},
 		"inbounds": []any{

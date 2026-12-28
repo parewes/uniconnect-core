@@ -98,7 +98,7 @@ func TestWebSocketPlugins(t *testing.T) {
 			door(plain, obj{"network": "ws", "wsSettings": ws}),
 			door(upgrade, obj{"network": "httpupgrade", "httpupgradeSettings": ws}),
 			door(secure, obj{"network": "ws", "wsSettings": ws, "security": "tls",
-				"tlsSettings": obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath}}}}),
+				"tlsSettings": obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath, "oneTimeLoading": true}}}}),
 		},
 		"outbounds": []any{obj{"protocol": "freedom", "settings": obj{"redirect": fmt.Sprintf("127.0.0.1:%d", ss), "firewall": []any{obj{"action": "allow"}}}}},
 	})

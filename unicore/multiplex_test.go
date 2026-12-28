@@ -155,7 +155,7 @@ func TestXraySubscriptions(t *testing.T) {
 		}
 		return o
 	}
-	tlsServer := obj{"network": "raw", "security": "tls", "tlsSettings": obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath}}}}
+	tlsServer := obj{"network": "raw", "security": "tls", "tlsSettings": obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath, "oneTimeLoading": true}}}}
 	tlsClient := obj{"network": "raw", "security": "tls", "tlsSettings": obj{"serverName": "test.local", "allowInsecure": true, "fingerprint": "chrome"}}
 	header := func(request obj, tls obj) obj {
 		h := obj{"type": "http"}
@@ -194,7 +194,7 @@ func TestXraySubscriptions(t *testing.T) {
 		{name: "mux vision", udp: true, inner: true, from: x(nil, client("a", vision, obj{"flow": "xtls-rprx-vision", "multiplex": obj{"concurrency": 8}}, tlsClient))},
 
 		{name: "http header vmess", from: x(nil, vmess), again: true},
-		{name: "http header of its own", udp: true, half: true, from: x(nil, client("a", webDefault, nil, header(nil, nil)))},
+		{name: "http header of its own", udp: true, from: x(nil, client("a", webDefault, nil, header(nil, nil)))},
 		{name: "http header tls", udp: true, from: x(nil, client("a", webTLS, nil, header(request, tlsClient)))},
 		{name: "http header link", link: fmt.Sprintf("vless://%s@127.0.0.1:%d?type=tcp&security=tls&sni=test.local&allowInsecure=1&headerType=http&host=one.example,two.example&path=/a,/b#x", e2eUUID, webTLS)},
 		{name: "http header clash", from: obj{"type": "clash", "tag": "x", "proxy": obj{"name": "p", "type": "vmess", "server": "127.0.0.1", "port": web, "uuid": e2eUUID, "alterId": 0, "cipher": "auto",

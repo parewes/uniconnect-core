@@ -194,7 +194,7 @@ func TestXrayFeatures(t *testing.T) {
 	add := func(c thirdCase) { cases = append(cases, c) }
 	raw := obj{"network": "raw"}
 	cert := func(more obj) obj {
-		o := obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath}}}
+		o := obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath, "oneTimeLoading": true}}}
 		for k, v := range more {
 			o[k] = v
 		}

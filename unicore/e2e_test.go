@@ -402,7 +402,7 @@ func e2eProtocols(t *testing.T, oldEngines bool) {
 					"privateKey": e.realityPriv, "shortIds": []string{"ab"}}}),
 			xin("x-ws", "vmess", obj{"clients": []any{obj{"id": e2eUUID}}}, obj{"network": "ws", "wsSettings": obj{"path": "/ws"}}),
 			xin("x-grpc", "trojan", obj{"clients": []any{obj{"password": e2ePass}}}, obj{"network": "grpc", "grpcSettings": obj{"serviceName": "g"},
-				"security": "tls", "tlsSettings": obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath}}}}),
+				"security": "tls", "tlsSettings": obj{"certificates": []any{obj{"certificateFile": e.certPath, "keyFile": e.keyPath, "oneTimeLoading": true}}}}),
 		},
 		"outbounds": []any{obj{"protocol": "freedom", "settings": obj{"firewall": []any{obj{"action": "allow"}}}}},
 	})
