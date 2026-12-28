@@ -286,6 +286,7 @@ func TestNativeEngine(t *testing.T) {
 			nativeTCP(t, e, o)
 			if c.udp {
 				nativeUDP(t, o, uni.NewTarget("127.0.0.1", uint16(e.udpPort)))
+				nativeNamed(t, o, uni.NewTarget("localhost", uint16(e.udpPort)))
 			}
 		})
 	}
@@ -618,6 +619,28 @@ func nativeGet(e *e2eEnv, o uni.Outbound, host string) error {
 		return fmt.Errorf("%d bytes of %d, %v", len(got), len(e.body), err)
 	}
 	return nil
+}
+
+// nativeNamed: the server has to find the address itself. The answer may come from the name or from the address.
+func nativeNamed(t *testing.T, o uni.Outbound, echo uni.Target) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pc, err := o.ListenUDP(ctx, echo)
+	if err != nil {
+		t.Fatalf("udp by name: %v", err)
+	}
+	defer pc.Close()
+	buf := make([]byte, 2048)
+	for _, text := range []string{"the first packet", "the second packet"} {
+		if _, err := pc.WriteTo([]byte(text), echo); err != nil {
+			t.Fatalf("udp by name: %v", err)
+		}
+		_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if n, from, err := pc.ReadFrom(buf); err != nil || string(buf[:n]) != text {
+			t.Fatalf("udp by name: %q from %s, %v", buf[:n], from, err)
+		}
+	}
 }
 
 func nativeUDP(t *testing.T, o uni.Outbound, echo uni.Target) {

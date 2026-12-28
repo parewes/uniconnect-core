@@ -210,17 +210,23 @@ func newEnv(t *testing.T) *e2eEnv {
 		t.Fatal(err)
 	}
 	e.udpPort = uc.LocalAddr().(*net.UDPAddr).Port
-	go func() {
-		buf := make([]byte, 2048)
-		for {
-			n, from, err := uc.ReadFrom(buf)
-			if err != nil {
-				return
+	echo := func(uc net.PacketConn) {
+		go func() {
+			buf := make([]byte, 2048)
+			for {
+				n, from, err := uc.ReadFrom(buf)
+				if err != nil {
+					return
+				}
+				_, _ = uc.WriteTo(buf[:n], from)
 			}
-			_, _ = uc.WriteTo(buf[:n], from)
-		}
-	}()
-	t.Cleanup(func() { _ = uc.Close() })
+		}()
+		t.Cleanup(func() { _ = uc.Close() })
+	}
+	echo(uc)
+	if six, err := net.ListenPacket("udp", fmt.Sprintf("[::1]:%d", e.udpPort)); err == nil { // "localhost" may be this one
+		echo(six)
+	}
 
 	// TLS 1.3 target for REALITY
 	cert, _ := tls.X509KeyPair([]byte(e.certPEM), keyPEM)

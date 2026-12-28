@@ -187,7 +187,7 @@ func (h *client) DialTCP(ctx context.Context, to uni.Target) (net.Conn, error) {
 	return wire.NewHeadConn(c, appendTarget([]byte{0}, to), func(r io.Reader) error { _, err := answer(r); return err }), nil
 }
 
-func (h *client) ListenUDP(ctx context.Context, _ uni.Target) (uni.PacketConn, error) {
+func (h *client) ListenUDP(ctx context.Context, first uni.Target) (uni.PacketConn, error) {
 	s, err := h.shared.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -198,7 +198,8 @@ func (h *client) ListenUDP(ctx context.Context, _ uni.Target) (uni.PacketConn, e
 	}
 	var id uint32
 	if err = wire.Handshake(ctx, c, func() error {
-		if _, err := c.Write([]byte{1, 0, 0, 0, 0}); err != nil {
+		// Hysteria itself looks only at the packets, but sing-box sends them to a name only if it is told here
+		if _, err := c.Write(appendTarget([]byte{1}, first)); err != nil {
 			return err
 		}
 		id, err = answer(c)

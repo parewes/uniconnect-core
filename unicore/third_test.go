@@ -486,6 +486,7 @@ func runThird(t *testing.T, e *e2eEnv, c thirdCase) {
 	}
 	if c.udp {
 		nativeUDP(t, o, uni.NewTarget("127.0.0.1", uint16(e.udpPort)))
+		nativeNamed(t, o, uni.NewTarget("localhost", uint16(e.udpPort)))
 	}
 	if c.half {
 		nativeHalf(t, o)

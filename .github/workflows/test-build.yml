@@ -74,7 +74,7 @@ jobs:
           curl -sSfL --retry 3 -o "${{ matrix.package }}" "https://github.com/parewes/UniConnect/releases/download/v2.0.0/${{ matrix.package }}"
           echo "${{ matrix.sum }}  ${{ matrix.package }}" | sha256sum -c -
           mkdir pkg
-          case "${{ matrix.package }}" in *.zip) unzip -q "${{ matrix.package }}" -d pkg ;; *) tar -xzf "${{ matrix.package }}" -C pkg ;; esac
+          case "${{ matrix.package }}" in *.zip) 7z x -y -opkg "${{ matrix.package }}" > /dev/null ;; *) tar -xzf "${{ matrix.package }}" -C pkg ;; esac
           cp "out/${{ matrix.out }}" "pkg/UniConnect/bin/${{ matrix.out }}"
           top="$PWD"
           (cd app/desktop && go run ./tools/smoke -dir "$top/pkg/UniConnect") > smoke.log 2>&1 || bad=1
