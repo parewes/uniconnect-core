@@ -287,6 +287,7 @@ func TestNativeEngine(t *testing.T) {
 			if c.udp {
 				nativeUDP(t, o, uni.NewTarget("127.0.0.1", uint16(e.udpPort)))
 				nativeNamed(t, o, uni.NewTarget("localhost", uint16(e.udpPort)))
+				nativeSilent(t, o)
 			}
 		})
 	}
@@ -631,6 +632,8 @@ func nativeNamed(t *testing.T, o uni.Outbound, echo uni.Target) {
 		t.Fatalf("udp by name: %v", err)
 	}
 	defer pc.Close()
+	stop := time.AfterFunc(15*time.Second, func() { _ = pc.Close() })
+	defer stop.Stop()
 	buf := make([]byte, 2048)
 	for _, text := range []string{"the first packet", "the second packet"} {
 		if _, err := pc.WriteTo([]byte(text), echo); err != nil {
@@ -640,6 +643,38 @@ func nativeNamed(t *testing.T, o uni.Outbound, echo uni.Target) {
 		if n, from, err := pc.ReadFrom(buf); err != nil || string(buf[:n]) != text {
 			t.Fatalf("udp by name: %q from %s, %v", buf[:n], from, err)
 		}
+	}
+}
+
+// nativeSilent: nobody answers, and a read has to end when its time is over.
+func nativeSilent(t *testing.T, o uni.Outbound) {
+	t.Helper()
+	deaf, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer deaf.Close()
+	to := uni.NewTarget("127.0.0.1", uint16(deaf.LocalAddr().(*net.UDPAddr).Port))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pc, err := o.ListenUDP(ctx, to)
+	if err != nil {
+		t.Fatalf("udp to nobody: %v", err)
+	}
+	defer pc.Close()
+	if _, err := pc.WriteTo([]byte("is anybody here?"), to); err != nil {
+		t.Fatalf("udp to nobody: %v", err)
+	}
+	_ = pc.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	done := make(chan error, 1)
+	go func() { _, _, err := pc.ReadFrom(make([]byte, 2048)); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("udp to nobody: a packet has come")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("udp to nobody: the read does not end when its time is over")
 	}
 }
 

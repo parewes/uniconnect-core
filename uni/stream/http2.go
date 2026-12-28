@@ -101,7 +101,17 @@ func (d *duplex) Close() error {
 	return nil
 }
 
-func (d *duplex) SetReadDeadline(t time.Time) error { d.dl.Set(t, d.cancel); return nil }
+// interrupt ends a read that is waiting. To cancel the request is not enough after the answer: while its body waits for data
+// to send, the HTTP library does not look at the context.
+func (d *duplex) interrupt() {
+	d.cancel()
+	<-d.ready
+	if d.body != nil {
+		_ = d.body.Close()
+	}
+}
+
+func (d *duplex) SetReadDeadline(t time.Time) error { d.dl.Set(t, d.interrupt); return nil }
 
 // The body is handed over to the HTTP library, which has no write deadline.
 func (d *duplex) SetWriteDeadline(time.Time) error { return nil }

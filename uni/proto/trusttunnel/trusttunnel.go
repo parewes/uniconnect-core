@@ -107,6 +107,12 @@ func (p *packets) address(to uni.Target) (netip.Addr, error) {
 		return netip.Addr{}, errors.New("trusttunnel: no address for " + to.Host)
 	}
 	a := list[0].Unmap()
+	for _, x := range list { // the server may have no IPv6, and it does not say so
+		if x = x.Unmap(); x.Is4() {
+			a = x
+			break
+		}
+	}
 	if p.names == nil {
 		p.names, p.hosts = map[string]netip.Addr{}, map[netip.Addr]string{}
 	}
