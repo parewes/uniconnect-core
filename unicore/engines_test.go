@@ -71,6 +71,8 @@ func TestEngineChoice(t *testing.T) {
 		{"old cipher", sb("shadowsocks", obj{"method": "aes-256-cfb", "password": "p"}), "aes-256-cfb"},
 		{"plugin", sb("shadowsocks", obj{"method": "aes-128-gcm", "password": "p", "plugin": "obfs-local", "plugin_opts": "obfs=tls;obfs-host=example.com"}), ""},
 		{"plugin of clash", clash("ss", obj{"cipher": "aes-128-gcm", "password": "p", "plugin": "shadow-tls", "plugin-opts": obj{"host": "example.com", "password": "p", "version": 3}}), ""},
+		{"gost relay", clash("gost-relay", obj{"username": "u", "password": "p", "tls": true, "mux": true}), ""},
+		{"gost relay to one place", clash("gost-relay", obj{"forward": true}), "fixed place"},
 		{"rare plugin", clash("ss", obj{"cipher": "aes-128-gcm", "password": "p", "plugin": "kcptun", "plugin-opts": obj{"key": "p"}}), "kcptun"},
 		{"ssh", sb("ssh", obj{"user": "u", "password": "p"}), ""},
 		{"ssh with other ciphers", sb("ssh", obj{"user": "u", "password": "p", "cipher": []string{"aes128-ctr"}}), "cipher"},

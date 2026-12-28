@@ -8,6 +8,7 @@ import (
 
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/mux"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/gost"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/hysteria"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/mieru"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/naive"
@@ -74,6 +75,8 @@ func (s *Server) third(to uni.Target, st stream.Config, over tlsx.Config, via un
 	case Trust:
 		x := or(s.TrustTunnel)
 		return trusttunnel.New(trusttunnel.Config{Server: to, Username: s.Username, Password: s.Password, TLS: over, QUIC: x.QUIC, BBRProfile: x.BBRProfile, Resolve: env.Resolve}, via)
+	case GostRelay:
+		return gost.New(gost.Config{Server: to, Username: s.Username, Password: s.Password, Stream: st}, via)
 	case Pipe:
 		if s.Transport == nil {
 			return nil, errors.New("pipe: no transport")

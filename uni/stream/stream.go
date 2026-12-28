@@ -36,7 +36,7 @@ type Config struct {
 	XHTTP *XHTTP
 
 	// ws, httpupgrade: the plugins of Shadowsocks put one stream of a multiplexer inside: "v2ray" (v2ray-plugin) or "gost"
-	// (gost-plugin).
+	// (gost-plugin). The latter also works without them, for the relay of gost.
 	Mux string
 
 	// shadowtls, restls
@@ -127,8 +127,8 @@ func New(cfg Config, via uni.Dialer, server uni.Target) (*Stream, error) {
 	switch cfg.Mux {
 	case "":
 	case "v2ray", "gost":
-		if cfg.Type != "ws" && cfg.Type != "httpupgrade" {
-			return nil, fmt.Errorf("the multiplexer %s goes inside of WebSocket", cfg.Mux)
+		if raw := cfg.Type == "" || cfg.Type == "raw"; cfg.Type != "ws" && cfg.Type != "httpupgrade" && !(raw && cfg.Mux == "gost") {
+			return nil, fmt.Errorf("the multiplexer %s does not go inside of the transport %s", cfg.Mux, cfg.Type)
 		}
 		below := s.dial
 		s.dial = func(ctx context.Context) (net.Conn, error) {

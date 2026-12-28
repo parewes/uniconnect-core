@@ -221,6 +221,28 @@ func TestRealServers(t *testing.T) {
 		})
 	}
 
+	// ---------- relay of gost ----------
+	for _, c := range []struct {
+		scheme, options string
+		client          obj
+	}{
+		{"relay", "", obj{}},
+		{"relay", "&nodelay=true", obj{}},
+		{"relay+tls", "", obj{"tls": true, "client-fingerprint": "chrome"}},
+		{"relay+mtls", "", obj{"tls": true, "mux": true}},
+		{"relay+mtcp", "", obj{"mux": true}},
+	} {
+		t.Run("gost "+c.scheme+c.options, func(t *testing.T) {
+			port := freePort(t)
+			program(t, port, nil, filepath.Join(dir, "gost"), "-L", fmt.Sprintf("%s://u:%s@127.0.0.1:%d?certFile=%s&keyFile=%s%s", c.scheme, e2ePass, port, e.certPath, e.keyPath, c.options))
+			c.client["username"], c.client["sni"], c.client["skip-cert-verify"] = "u", "test.local", true
+			for password, bad := range map[string]bool{e2ePass: false, "no": true} {
+				c.client["password"] = password
+				runThird(t, e, thirdCase{from: clash("gost-relay", port, c.client), udp: true, bad: bad})
+			}
+		})
+	}
+
 	// ---------- TrustTunnel ----------
 	t.Run("trusttunnel", func(t *testing.T) {
 		port := freePort(t)

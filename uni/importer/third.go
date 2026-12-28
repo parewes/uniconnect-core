@@ -249,6 +249,14 @@ func (r *Result) clashThird(n *node, typ string, s *config.Server, t *config.TLS
 			r.warn("%s: congestion control %s is replaced with bbr", n.path, v)
 		}
 		n.skip("health-check", "max-connections", "min-streams", "max-streams", "cwnd")
+	case "gost-relay":
+		s.Protocol, secure = config.GostRelay, n.yes("tls")
+		if n.yes("forward") {
+			return true, secure, errors.New("a relay to one fixed place is not in the new engine")
+		}
+		if n.yes("mux") {
+			s.Transport = &config.Transport{Type: "raw", Mux: "gost"}
+		}
 	default:
 		return false, false, nil
 	}

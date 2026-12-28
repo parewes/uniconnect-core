@@ -88,6 +88,7 @@ const (
 	SudokuProto  = "sudoku"
 	NaiveProto   = "naive"
 	Trust        = "trusttunnel"
+	GostRelay    = "gost-relay"
 	// Pipe is only a transport: whatever goes via it reaches the server behind it. ShadowTLS in front of Shadowsocks.
 	Pipe = "pipe"
 )
@@ -350,7 +351,7 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	}
 	if s.Transport != nil {
 		switch s.Protocol {
-		case VLESS, VMess, Trojan, Shadowsocks, AnyTLSProto, SnellProto, Pipe:
+		case VLESS, VMess, Trojan, Shadowsocks, AnyTLSProto, SnellProto, GostRelay, Pipe:
 		default:
 			return nil, fmt.Errorf("%s has no transports", s.Protocol)
 		}
