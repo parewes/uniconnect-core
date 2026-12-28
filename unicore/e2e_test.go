@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -101,20 +102,21 @@ func (e *e2eEnv) l3Target(name string) string {
 	return "10.77.0.1"
 }
 
-// Ports are only bound later, when a core starts, and Linux picks them at random: remember what has
-// been handed out, or two inbounds can get the same one ("address already in use").
+// Ports are only bound later, when a core starts: remember what has been handed out, or two inbounds can get the same one
+// ("address already in use"). They are below those that the system takes for outgoing connections, for the same reason.
 var handedTCP, handedUDP sync.Map
+
+func somePort() int { return 20000 + mrand.IntN(12000) }
 
 func freePort(t *testing.T) int {
 	t.Helper()
 	for {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		port := somePort()
+		if _, taken := handedTCP.LoadOrStore(port, true); taken {
+			continue
 		}
-		port := l.Addr().(*net.TCPAddr).Port
-		l.Close()
-		if _, taken := handedTCP.LoadOrStore(port, true); !taken {
+		if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			l.Close()
 			return port
 		}
 	}
@@ -123,13 +125,12 @@ func freePort(t *testing.T) int {
 func freeUDPPort(t *testing.T) int {
 	t.Helper()
 	for {
-		c, err := net.ListenPacket("udp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		port := somePort()
+		if _, taken := handedUDP.LoadOrStore(port, true); taken {
+			continue
 		}
-		port := c.LocalAddr().(*net.UDPAddr).Port
-		c.Close()
-		if _, taken := handedUDP.LoadOrStore(port, true); !taken {
+		if c, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			c.Close()
 			return port
 		}
 	}

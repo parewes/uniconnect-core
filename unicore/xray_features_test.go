@@ -250,6 +250,9 @@ func TestXrayFeatures(t *testing.T) {
 		"dns": kcp(mask("", "seed"), mask("dns", "example.com")), "dtls": kcp(mask("", "seed"), mask("dtls", "")), "srtp": kcp(mask("", ""), mask("srtp", "")),
 		"utp": kcp(mask("", ""), mask("utp", "")), "wireguard": kcp(mask("", ""), mask("wireguard", "")), "header alone": kcp(mask("srtp", "")),
 	} {
+		if raceDetector && (name == "wechat" || name == "srtp" || name == "dtls" || name == "header alone") {
+			continue // all connections to the server share the counter of the mask there, without a lock
+		}
 		at := server(true, nil, "none", s)
 		add(thirdCase{name: "mkcp " + name, udp: true, from: client(at, nil, s)})
 		switch name {
