@@ -13,12 +13,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -99,6 +101,9 @@ func try(core, version string) error {
 		return err
 	}
 	defer server.kill()
+	if err := server.ready(port); err != nil {
+		return fmt.Errorf("the server: %w\n%s", err, server.log())
+	}
 	for _, old := range []bool{false, true} {
 		if err := client(core, dir, port, old); err != nil {
 			return fmt.Errorf("old engines %v: %w\nthe server:\n%s", old, err, server.log())
@@ -204,13 +209,22 @@ func opens(proxy *url.URL, link string, wait time.Duration) error {
 	}
 }
 
+// freePort is free for TCP and for UDP: Shadowsocks takes both, and Windows keeps ranges of UDP ports for itself.
 func freePort() int {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		panic(err)
+	for {
+		at := fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000))
+		l, err := net.Listen("tcp", at)
+		if err != nil {
+			continue
+		}
+		pc, err := net.ListenPacket("udp", at)
+		_ = l.Close()
+		if err != nil {
+			continue
+		}
+		_ = pc.Close()
+		return l.Addr().(*net.TCPAddr).Port
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
 }
 
 func write(dir, name string, config obj) string {
@@ -261,10 +275,31 @@ func start(core, config string, more ...string) (*process, error) {
 	return p, nil
 }
 
+var colors = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
 func (p *process) log() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return strings.Join(p.lines[max(0, len(p.lines)-25):], "\n")
+	return colors.ReplaceAllString(strings.Join(p.lines[max(0, len(p.lines)-10):], "\n"), "")
+}
+
+// ready waits until the process listens on the port; it may also end instead.
+func (p *process) ready(port int) error {
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+		if err == nil {
+			return c.Close()
+		}
+		select {
+		case over := <-p.done:
+			p.done <- over
+			return fmt.Errorf("it has ended: %v", over)
+		default:
+		}
+		if time.Now().After(end) {
+			return err
+		}
+	}
 }
 
 func (p *process) reload(id, config string) error {
