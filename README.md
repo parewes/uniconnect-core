@@ -79,7 +79,7 @@ they can be mixed freely in one config.
 
 | Config type | Engine | Protocols and transports |
 |---|---|---|
-| sing-box types | sing-box | VLESS (REALITY, Vision), VMess, Trojan, Shadowsocks (AEAD, 2022), ShadowTLS, AnyTLS, Snell v4/v6, Hysteria v1/v2, TUIC v5, WireGuard, **OpenVPN**, **OpenConnect / AnyConnect**, **NaiveProxy** (Windows build), SSH, Tor, SOCKS, HTTP |
+| sing-box types | sing-box | VLESS (REALITY, Vision), VMess, Trojan, Shadowsocks (AEAD, 2022), ShadowTLS, AnyTLS, Snell v4/v6, Hysteria v1/v2, TUIC v5, WireGuard, **OpenVPN**, **OpenConnect / AnyConnect**, **NaiveProxy** (with Chrome's network code in the Windows build, our own client elsewhere), SSH, Tor, SOCKS, HTTP |
 | `"xray"` | Xray-core | VLESS (XHTTP, REALITY, Vision, ML-KEM encryption), VMess, Trojan, Shadowsocks, WireGuard, Hysteria 2, MASQUE · TCP, mKCP, WebSocket, gRPC, HTTPUpgrade, XHTTP, XDRIVE · balancers from 3x-ui / Remnawave / Marzban JSON |
 | `"clash"` | mihomo | Shadowsocks (+obfs, v2ray-plugin, shadow-tls, restls, kcptun), SSR, VMess, VLESS, Trojan, Snell v1–v6, Hysteria v1/v2, TUIC v4/v5, WireGuard / **AmneziaWG 2.0**, SSH, Mieru, AnyTLS, Sudoku, MASQUE, TrustTunnel, ShadowQUIC, OpenVPN, Tailscale, ZeroTier, EasyTier, gost relay |
 | `"dnstt"` | UniConnect | DNS tunnel over DoH, DoT or plain DNS — for networks where only DNS gets through |
@@ -211,7 +211,7 @@ authors; it is not affiliated with them. The DNS tunnel is adapted from [dnstt](
 
 * **Подключение:** `go get github.com/parewes/uniconnect-core/v2@latest`, пакет `unicore`: `New → Start → Close`.
 * **Протоколы:** всё из sing-box, Xray (XHTTP, REALITY, mKCP, XDRIVE) и mihomo (AmneziaWG 2.0, SSR, Mieru, Sudoku,
-  TrustTunnel…), плюс OpenVPN, OpenConnect, NaiveProxy (Windows) и DNS-туннель `dnstt`. Список: `uniconnect-core protocols`.
+  TrustTunnel…), плюс OpenVPN, OpenConnect, NaiveProxy и DNS-туннель `dnstt`. Список: `uniconnect-core protocols`.
 * **Память:** в простое ~8 МиБ, сразу после нагрузки ~13 МиБ (в v1 — 36 МиБ).
 * **Проверка:** перед каждым релизом все протоколы гоняются через настоящие серверы, TCP и UDP (43 проверки).
 * **Готовые файлы:** [Releases](https://github.com/parewes/uniconnect-core/releases/latest) — Windows, Linux, macOS, OpenWrt.

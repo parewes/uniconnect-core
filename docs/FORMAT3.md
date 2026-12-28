@@ -175,6 +175,26 @@ Windows на ARM.
 Поля серверов — в [`uni/config/config.go`](../uni/config/config.go). `via` ведёт один сервер через другой, `unblock` включает «Разблокировать
 сервер».
 
+Протоколы: `vless`, `vmess`, `trojan`, `shadowsocks`, `ssr`, `socks`, `http`, `hysteria`, `hysteria2`, `tuic`, `wireguard` (и AmneziaWG),
+`anytls`, `ssh`, `snell`, `mieru`, `sudoku`, `naive`, `trusttunnel`, `gost-relay`. Общее записывается одинаково для всех (`address`, `port`, `username`,
+`password`, `tls`, `transport`), своё — в разделе с именем протокола:
+
+```jsonc
+{ "id": "a", "protocol": "ssh", "address": "ssh.example.com", "port": 22, "username": "u",
+  "ssh": { "private_key": "-----BEGIN…", "host_keys": ["ssh-ed25519 AAAA…"] } },
+{ "id": "b", "protocol": "snell", "address": "…", "port": 443, "password": "<psk>", "snell": { "version": 4, "reuse": true },
+  "transport": { "type": "obfs-tls", "host": "example.com" } },
+{ "id": "c", "protocol": "shadowsocks", "address": "…", "port": 443, "method": "aes-128-gcm", "password": "…",
+  "transport": { "type": "shadowtls", "version": 3, "password": "…" }, "tls": { "sni": "example.com", "fingerprint": "chrome" } }
+```
+
+Плагины Shadowsocks — это `transport`: `obfs-http`, `obfs-tls`, `shadowtls`, `restls`, а для v2ray-plugin и gost-plugin — `ws` с полем
+`"mux": "v2ray"` или `"gost"`. Мультиплексирование gost relay — `{"type": "raw", "mux": "gost"}`;
+если сервер запущен как `relay+mtcp` без `mux.version`, добавьте `"version": 2`. Без `host_keys` SSH запоминает ключ сервера при первом соединении, до перезапуска ядра.
+
+Протокол `pipe` — только транспорт без своего протокола: сервер с `"via": "<id такого сервера>"` пойдёт сквозь него. Так записывается
+отдельный ShadowTLS из конфигов sing-box.
+
 Протокол, для которого в формате ещё нет слов, записывается как раньше: `{"id": "x", "outbound": { … }}` или
 `{"id": "x", "endpoint": { … }}` — это обычная запись sing-box, в том числе с типами `xray` и `clash`. Движок для неё выбирается сам.
 

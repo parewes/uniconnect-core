@@ -16,6 +16,20 @@ files concerned name the source at the top.
   The network stack under WireGuard.
 * sing-vmess, https://github.com/SagerNet/sing-vmess, GPL-3.0
   VMess, XUDP, details of Vision.
+* mihomo, https://github.com/MetaCubeX/mihomo, GPL-3.0
+  Tables and records of Sudoku (uni/proto/sudoku/table and record) and the profiles of Snell 6 (uni/proto/snell/profile.go) are
+  taken almost as they are. Snell, ShadowsocksR, TrustTunnel, the relay of gost and the handshake of Sudoku were
+  written after it.
+* Sudoku, https://github.com/SUDOKU-ASCII/sudoku, GPL-3.0
+  The protocol, by way of mihomo. The name only says which protocol it is: this project has no connection with its authors.
+* sing-snell and sing-shadowtls, https://github.com/SagerNet, GPL-3.0
+  Snell 4 to 6, ShadowTLS.
+* ShadowsocksR by breakwa11 and its later branches, https://github.com/shadowsocksrr/shadowsocksr, Apache-2.0
+  The protocols and disguises of ShadowsocksR.
+* NaiveProxy, https://github.com/klzgrad/naiveproxy, BSD-3-Clause
+  The padding of its connections.
+* simple-obfs, v2ray-plugin and gost-plugin
+  The formats of these plugins of Shadowsocks.
 
 The bypass of blocking (uni/adaptive) is written anew, without code of others. Its ideas and many numbers come from
 

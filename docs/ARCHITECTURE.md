@@ -21,10 +21,11 @@
 unicore/          API библиотеки: New, Start, Close, Reload, Renew, Check, Protocols, память
 uni/              движок: Target, Dialer, Outbound, PacketConn, прямой выход
 uni/tlsx/         единственный TLS-клиент: обычный, как у браузера (uTLS), REALITY
-uni/stream/       транспорты: raw, ws, httpupgrade, grpc, h2, xhttp, mkcp, xdrive
+uni/stream/       транспорты: raw, ws, httpupgrade, grpc, h2, xhttp, obfs, ShadowTLS, restls, CONNECT; позже mkcp, xdrive
 uni/quicx/        единственный QUIC и управление перегрузкой (BBR, Brutal)
 uni/mux/          мультиплексирование: XUDP / mux.cool, smux, yamux, UoT
-uni/proto/<имя>/  протоколы: vless, vmess, trojan, ss, hysteria2, tuic, wg, anytls, naive, sudoku…
+uni/proto/<имя>/  протоколы: vless, vmess, trojan, ss, ssr, socks, http, hysteria, hysteria2, tuic, wg, anytls, ssh, snell, mieru, sudoku,
+                  naive, trusttunnel, gost
 uni/group/        selector, urltest, balance
 uni/config/       внутренний формат и его проверка
 uni/importer/     sing-box JSON, Xray JSON, Clash YAML/JSON, ссылки → внутренний формат
