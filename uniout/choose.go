@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
@@ -22,8 +23,8 @@ import (
 
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/config"
+	unidns "github.com/parewes/uniconnect-core/v2/uni/dns"
 	"github.com/parewes/uniconnect-core/v2/uni/importer"
-	"github.com/parewes/uniconnect-core/v2/uni/stream"
 )
 
 // Registry creates outbounds: on the new engine if it is up to the server, on the old ones otherwise.
@@ -159,6 +160,15 @@ func assemble(ctx context.Context, logger log.ContextLogger, tag, typ string, s 
 			return nil, errors.New("no DNS for " + host)
 		}
 		return dns.Lookup(ctx, host, adapter.DNSQueryOptions{})
+	}, ECH: func(ctx context.Context, name string) ([]byte, time.Duration, error) {
+		if dns == nil {
+			return nil, 0, errors.New("no DNS for " + name)
+		}
+		r, err := dns.Exchange(ctx, unidns.ECHQuestion(name), adapter.DNSQueryOptions{})
+		if err != nil {
+			return nil, 0, err
+		}
+		return unidns.ECHKeys(r)
 	}}
 	h := &Outbound{
 		Adapter: outbound.NewAdapterWithDialerOptions(typ, tag, networks, dial),
@@ -241,7 +251,7 @@ func read(ctx context.Context, typ string, options any, dial option.DialerOption
 	if s.Via != "" {
 		return nil, nil, errors.New("a chain inside of one outbound stays on the old engine")
 	}
-	if typ == "xray" && s.Protocol == config.VLESS && s.TLS == nil && !private(s.Address) {
+	if typ == "xray" && s.Protocol == config.VLESS && s.TLS == nil && (s.Encryption == "" || s.Encryption == "none") && !private(s.Address) {
 		return nil, nil, errors.New("VLESS without encryption: Xray lets it go only to private addresses") // and says so itself
 	}
 	if typ == "clash" { // mihomo carries UDP only if told to, except for these two
@@ -339,6 +349,8 @@ func untestedTLS(t *config.TLS) string {
 	case t == nil:
 	case !slices.Contains(testedFingerprints, strings.ToLower(t.Fingerprint)):
 		return "the browser fingerprint " + t.Fingerprint
+	case t.ECH != nil && !slices.Contains([]string{"", "chrome", "firefox"}, strings.ToLower(t.Fingerprint)):
+		return "ECH with the fingerprint " + t.Fingerprint
 	case t.Reality != nil && t.Reality.MLDSA65 != "":
 		return "REALITY with ML-DSA-65"
 	}
@@ -350,6 +362,10 @@ func untestedTransport(t *config.Transport, tls *config.TLS) string {
 		return ""
 	}
 	switch t.Type {
+	case "shadowtls", "restls":
+		if tls != nil && tls.ECH != nil {
+			return "ECH with " + t.Type
+		}
 	case "ws":
 		if t.EarlyData > 0 && !strings.EqualFold(t.EarlyDataHeader, "Sec-WebSocket-Protocol") {
 			return "early data of WebSocket outside of Sec-WebSocket-Protocol"
@@ -359,17 +375,6 @@ func untestedTransport(t *config.Transport, tls *config.TLS) string {
 			return "the transport http without TLS"
 		}
 	case "xhttp":
-		if tls != nil && slices.Contains(tls.ALPN, "h3") {
-			return "XHTTP over HTTP/3"
-		}
-		if x := t.XHTTP; x != nil {
-			rest := *x
-			rest.Mode, rest.XPaddingBytes, rest.NoGRPCHeader, rest.ScMaxEachPostBytes, rest.ScMinPostsIntervalMs = "", stream.Range{}, false, stream.Range{}, stream.Range{}
-			rest.Xmux = stream.Reuse{}
-			if rest != (stream.XHTTP{}) {
-				return "XHTTP with other places for its data"
-			}
-		}
 		if d := t.Download; d != nil {
 			if why := untestedTLS(d.TLS); why != "" {
 				return why

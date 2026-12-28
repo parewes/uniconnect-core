@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/parewes/uniconnect-core/v2/uni"
+	"github.com/parewes/uniconnect-core/v2/uni/dns"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/anytls"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/hysteria2"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/proxy"
@@ -100,6 +101,14 @@ type TLS struct {
 	Insecure    bool     `json:"insecure,omitempty"`
 	Pins        []string `json:"pins,omitempty"` // SHA-256 of the certificate, hex
 	Reality     *Reality `json:"reality,omitempty"`
+	ECH         *ECH     `json:"ech,omitempty"`
+}
+
+// ECH hides the name of the site. Without a config its keys come from DNS.
+type ECH struct {
+	Config string `json:"config,omitempty"` // an ECHConfigList in base64
+	Name   string `json:"name,omitempty"`   // whose keys to ask for; empty: of the sni
+	DNS    string `json:"dns,omitempty"`    // "https://1.1.1.1/dns-query", "udp://1.1.1.1"; empty: the DNS of the program
 }
 
 type Reality struct {
@@ -110,7 +119,7 @@ type Reality struct {
 }
 
 type Transport struct {
-	Type            string            `json:"type"` // ws | httpupgrade | grpc | http | xhttp | obfs-http | obfs-tls | shadowtls | restls
+	Type            string            `json:"type"` // ws | httpupgrade | grpc | http | xhttp | mkcp | obfs-http | obfs-tls | shadowtls | restls
 	Path            string            `json:"path,omitempty"`
 	Host            string            `json:"host,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty"`
@@ -119,6 +128,7 @@ type Transport struct {
 	ServiceName     string            `json:"service_name,omitempty"`
 	MultiMode       bool              `json:"multi_mode,omitempty"`
 	XHTTP           *stream.XHTTP     `json:"xhttp,omitempty"`
+	KCP             *stream.KCP       `json:"kcp,omitempty"`      // mkcp
 	Download        *Download         `json:"download,omitempty"` // xhttp: another way for the downlink
 
 	Mux      string `json:"mux,omitempty"`      // ws: v2ray | gost, for the plugins of Shadowsocks
@@ -255,14 +265,28 @@ type Env struct {
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// RootCAs are trusted instead of those of the system; nil: those of the system.
 	RootCAs *x509.CertPool
+	// ECH asks the DNS of the program for the keys of a name; nil: only a server that names a DNS server can go without keys.
+	ECH func(ctx context.Context, name string) (list []byte, ttl time.Duration, err error)
 }
 
-func (e Env) trust(s *stream.Config) {
+// equip gives the TLS of a server what comes from the program.
+func (e Env) equip(s *stream.Config, via uni.Dialer) {
 	if s.TLS != nil {
 		s.TLS.RootCAs = e.RootCAs
+		if s.TLS.ECH != nil {
+			s.TLS.ECH.Ask = func(ctx context.Context, name, server string) ([]byte, time.Duration, error) {
+				switch {
+				case server != "":
+					return dns.AskECH(ctx, server, name, via, e.RootCAs)
+				case e.ECH == nil:
+					return nil, 0, errors.New("there is no DNS to ask")
+				}
+				return e.ECH(ctx, name)
+			}
+		}
 	}
 	if s.XHTTP != nil && s.XHTTP.Download != nil {
-		e.trust(s.XHTTP.Download)
+		e.equip(s.XHTTP.Download, via)
 	}
 }
 
@@ -283,6 +307,15 @@ func (t *TLS) build() (*tlsx.Config, error) {
 			return nil, fmt.Errorf("tls: bad certificate hash %q", p)
 		}
 		c.PinnedSHA256 = append(c.PinnedSHA256, b)
+	}
+	if e := t.ECH; e != nil {
+		c.ECH = &tlsx.ECH{Name: e.Name, DNS: e.DNS}
+		if e.Config != "" {
+			var err error
+			if c.ECH.List, err = Base64(e.Config); err != nil || len(c.ECH.List) == 0 {
+				return nil, errors.New("tls: the keys of ECH are not in base64")
+			}
+		}
 	}
 	if r := t.Reality; r != nil {
 		key, err := Base64(r.Key)
@@ -315,6 +348,9 @@ func streamOf(t *TLS, tr *Transport) (s stream.Config, err error) {
 		x := *tr.XHTTP
 		s.XHTTP = &x
 	}
+	if tr.KCP != nil {
+		s.KCP = *tr.KCP
+	}
 	if d := tr.Download; d != nil {
 		if s.XHTTP == nil {
 			s.XHTTP = &stream.XHTTP{}
@@ -344,7 +380,7 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	if err != nil {
 		return nil, err
 	}
-	env.trust(&st)
+	env.equip(&st, via)
 	over := tlsx.Config{} // protocols with a TLS of their own
 	if st.TLS != nil {
 		over = *st.TLS

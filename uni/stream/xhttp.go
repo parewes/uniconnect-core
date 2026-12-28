@@ -22,10 +22,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apernet/quic-go/http3"
 	"golang.org/x/net/http2/hpack"
 
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/browser"
+	"github.com/parewes/uniconnect-core/v2/uni/quicx"
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 )
 
@@ -168,6 +170,7 @@ type xhttp struct {
 	s    *Stream
 	o    XHTTP
 	base url.URL
+	h3   bool
 	down *xhttp // where the downlink goes; usually the same
 
 	mu          sync.Mutex // guards clients and their counters
@@ -186,8 +189,11 @@ func newXHTTP(s *Stream) (*xhttp, error) {
 	if err := x.o.normalize(); err != nil {
 		return nil, err
 	}
-	if t := s.cfg.TLS; t != nil && len(t.ALPN) == 1 && t.ALPN[0] == "h3" {
-		return nil, errors.New("xhttp: HTTP/3 is not implemented yet")
+	if t := s.cfg.TLS; t != nil && len(t.ALPN) == 1 && t.ALPN[0] == http3.NextProtoH3 {
+		if t.Reality != nil {
+			return nil, errors.New("REALITY does not work over QUIC")
+		}
+		x.h3 = true
 	}
 	path, query, _ := strings.Cut(cleanPath(s.cfg.Path), "?")
 	if (x.o.SessionIDPlacement == inPath || x.o.SeqPlacement == inPath) && !strings.HasSuffix(path, "/") {
@@ -312,6 +318,9 @@ func (x *xhttp) release(c *xclient) {
 
 // connect dials and lets the server choose between HTTP/2 and HTTP/1.1.
 func (x *xhttp) connect(ctx context.Context) (*xclient, error) {
+	if x.h3 {
+		return x.connectQUIC(ctx)
+	}
 	conn, err := x.s.connect(ctx)
 	if err != nil {
 		return nil, err
@@ -348,6 +357,27 @@ func (x *xhttp) connect(ctx context.Context) (*xclient, error) {
 		default:
 		}
 	}}, nil
+}
+
+// connectQUIC is for HTTP/3. As in Xray, the handshake is that of Chrome whatever the fingerprint, and BBR rules the speed.
+func (x *xhttp) connectQUIC(ctx context.Context) (*xclient, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	pc, err := x.s.via.ListenUDP(ctx, x.s.server)
+	if err != nil {
+		return nil, err
+	}
+	keep := 10 * time.Second
+	if p := x.o.Xmux.HKeepAlivePeriod; p != 0 {
+		keep = max(0, time.Duration(p)*time.Second)
+	}
+	c, err := quicx.Open(ctx, pc, x.s.server, x.s.cfg.TLS, quicx.Options{StreamWindow: 8 << 20, ConnWindow: 20 << 20, IdleTimeout: 5 * time.Minute,
+		KeepAlive: keep, UniStreams: 16, Chrome: true})
+	if err != nil {
+		return nil, err
+	}
+	_ = c.UseBBR("") // the standard profile: no error
+	return &xclient{rt: (&http3.Transport{DisableCompression: true}).NewClientConn(c.Conn), alive: c.Alive, stop: func() { _ = c.Close() }}, nil
 }
 
 // ---------- requests ----------

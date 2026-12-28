@@ -101,8 +101,17 @@ func (t *client) open(ctx context.Context) (*session, error) {
 	if t.c.UDPStreams {
 		o.UniStreams = 1 << 60
 	}
-	c, err := quicx.Dial(ctx, pc, t.c.Server, t.tls, o)
+	cfg := t.tls
+	if t.c.TLS.ECH != nil {
+		if cfg, err = t.c.TLS.Hidden(ctx); err != nil {
+			_ = pc.Close()
+			return nil, fmt.Errorf("tuic: %w", err)
+		}
+		cfg.ClientSessionCache = t.tls.ClientSessionCache
+	}
+	c, err := quicx.Dial(ctx, pc, t.c.Server, cfg, o)
 	if err != nil {
+		t.c.TLS.Refused(err)
 		return nil, fmt.Errorf("tuic: %w", err)
 	}
 	if t.c.Congestion == "bbr" { // for the others the control of the library is fine

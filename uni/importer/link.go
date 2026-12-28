@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/parewes/uniconnect-core/v2/uni/config"
+	"github.com/parewes/uniconnect-core/v2/uni/stream"
 )
 
 // Links reads share links, one per line. The names after # become names, the ids are numbers.
@@ -66,9 +67,6 @@ func (r *Result) link(raw, id string) (s config.Server, err error) {
 		switch scheme {
 		case "vless":
 			s.UUID, s.Flow, s.Encryption = user, q.Get("flow"), q.Get("encryption")
-			if s.Encryption != "" && s.Encryption != "none" {
-				return s, errors.New("VLESS encryption is not in the new engine yet")
-			}
 		case "vmess":
 			s.UUID, s.Security = user, q.Get("encryption")
 		default:
@@ -164,9 +162,13 @@ func linkTLS(q url.Values) *config.TLS {
 }
 
 func linkStream(s *config.Server, q url.Values, always bool) error {
+	var err error
 	switch q.Get("security") {
 	case "tls":
 		s.TLS = linkTLS(q)
+		if s.TLS.ECH, err = echOf(q.Get("ech")); err != nil {
+			return err
+		}
 	case "reality":
 		s.TLS = linkTLS(q)
 		s.TLS.Fingerprint = first(s.TLS.Fingerprint, "chrome")
@@ -177,7 +179,37 @@ func linkStream(s *config.Server, q url.Values, always bool) error {
 		}
 	}
 	t := &config.Transport{Path: q.Get("path"), Host: q.Get("host")}
-	switch kind := first(q.Get("type"), "tcp"); kind {
+	kind := first(q.Get("type"), "tcp")
+	var mask *node
+	if fm := q.Get("fm"); fm != "" {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(fm), &m); err != nil {
+			return errors.New("bad fm in the link")
+		}
+		if mask = newNode(m, "fm", &Result{}); kind != "kcp" && kind != "mkcp" {
+			return errors.New("finalmask is not in the new engine yet")
+		}
+	}
+	switch kind {
+	case "kcp", "mkcp":
+		t = &config.Transport{Type: "mkcp", KCP: &stream.KCP{}}
+		t.KCP.MTU, _ = strconv.Atoi(q.Get("mtu"))
+		t.KCP.TTI, _ = strconv.Atoi(q.Get("tti"))
+		if mask != nil {
+			if t.KCP.Masks, err = kcpMasks(mask); err != nil {
+				return err
+			}
+			break
+		}
+		// older servers: the cipher next to the data, with the password if there is one, and the header in front
+		t.KCP.Masks = []stream.KCPMask{{Value: q.Get("seed")}}
+		if h := q.Get("headerType"); h != "" && h != "none" {
+			m := stream.KCPMask{Header: h}
+			if h == "dns" {
+				m.Value = q.Get("host")
+			}
+			t.KCP.Masks = append(t.KCP.Masks, m)
+		}
 	case "tcp", "raw":
 		if h := q.Get("headerType"); h != "" && h != "none" {
 			return errors.New("TCP with an HTTP header is not in the new engine yet")

@@ -124,7 +124,7 @@ func TestXray(t *testing.T) {
 	    {"tag": "p-2", "protocol": "vless", "settings": {"address": "2.2.2.2", "port": 443, "id": "`+id+`", "encryption": "none", "multiplex": {"concurrency": 8}}, "proxySettings": {"tag": "hop"},
 	     "streamSettings": {"network": "raw", "security": "tls", "tlsSettings": {"serverName": "b", "pinnedPeerCertSha256": "`+strings.Repeat("ab", 32)+`"}}},
 	    {"tag": "hop", "protocol": "socks", "settings": {"servers": [{"address": "3.3.3.3", "port": 1080, "users": [{"user": "u", "pass": "w"}]}]}},
-	    {"tag": "p-3", "protocol": "vless", "settings": {"address": "4.4.4.4", "port": 443, "id": "`+id+`"}, "streamSettings": {"network": "kcp"}},
+	    {"tag": "p-3", "protocol": "vless", "settings": {"address": "4.4.4.4", "port": 443, "id": "`+id+`"}, "streamSettings": {"network": "xdrive"}},
 	    {"tag": "direct", "protocol": "freedom"}
 	  ],
 	  "routing": {"balancers": [{"tag": "auto", "selector": ["p-"], "strategy": {"type": "leastPing"}, "fallbackTag": "p-2"}]},

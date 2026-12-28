@@ -57,15 +57,12 @@ func (r *Result) clash(n *node) (s config.Server, err error) {
 		o.skip("support-x25519mlkem768")
 	}
 	if e := n.sub("ech-opts"); e != nil && e.yes("enable") {
-		return s, errors.New("ECH is not in the new engine yet")
+		t.ECH = &config.ECH{Config: e.text("config"), Name: e.text("query-server-name")}
 	}
 	secure := n.yes("tls") || t.Reality != nil
 	switch typ := strings.ToLower(n.text("type")); typ {
 	case "vless":
 		s.Protocol, s.Flow, s.Encryption = config.VLESS, n.text("flow"), n.text("encryption")
-		if s.Encryption != "" && s.Encryption != "none" {
-			return s, errors.New("VLESS encryption is not in the new engine yet")
-		}
 		s.PlainUDP = r.encoding(n)
 	case "vmess":
 		s.Protocol, s.Security, s.PlainUDP = config.VMess, n.text("cipher"), r.encoding(n)

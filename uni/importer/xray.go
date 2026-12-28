@@ -154,9 +154,6 @@ func xray(n *node) (s config.Server, via string, err error) {
 	switch p := strings.ToLower(n.text("protocol")); p {
 	case "vless":
 		s.Protocol, s.UUID, s.Flow, s.Encryption = config.VLESS, user.text("id"), user.text("flow"), user.text("encryption")
-		if s.Encryption != "" && s.Encryption != "none" {
-			err = errors.New("VLESS encryption is not in the new engine yet")
-		}
 	case "vmess":
 		s.Protocol, s.UUID, s.Security = config.VMess, user.text("id"), user.text("security")
 	case "trojan":
@@ -223,8 +220,8 @@ func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
 				return
 			}
 			c.skip("enableSessionResumption", "show")
-			if c.text("echConfigList") != "" {
-				return nil, nil, errors.New("ECH is not in the new engine yet")
+			if t.ECH, err = echOf(c.text("echConfigList")); err != nil {
+				return nil, nil, err
 			}
 		}
 	case "reality":
@@ -235,11 +232,26 @@ func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
 	default:
 		return nil, nil, fmt.Errorf("unknown security %q", s)
 	}
-	if n.find("finalmask") != nil {
+	network := strings.ToLower(first(n.text("network"), "tcp"))
+	mask := n.sub("finalmask")
+	if mask != nil && network != "kcp" && network != "mkcp" {
 		return nil, nil, errors.New("finalmask is not in the new engine yet")
 	}
 	tr = &config.Transport{}
-	switch network := strings.ToLower(first(n.text("network"), "tcp")); network {
+	switch network {
+	case "kcp", "mkcp":
+		c := n.sub("kcpSettings")
+		tr.Type = "mkcp"
+		tr.KCP = &stream.KCP{MTU: c.whole("mtu"), TTI: c.whole("tti"), Up: c.whole("uplinkCapacity"), Down: c.whole("downlinkCapacity"),
+			Times: c.whole("cwndMultiplier"), Buffer: c.whole("maxSendingWindow")}
+		c.skip("congestion", "readBufferSize", "writeBufferSize")
+		h := c.sub("header")
+		if s := h.text("type"); mask == nil && (c.text("seed") != "" || s != "" && s != "none") { // Xray itself ignores them now
+			return nil, nil, errors.New("mKCP with a header or a seed in kcpSettings, and not in finalmask, stays as it is")
+		}
+		h.skip("type", "domain")
+		c.skip("seed")
+		tr.KCP.Masks, err = kcpMasks(mask)
 	case "tcp", "raw":
 		if h := n.sub("tcpSettings", "rawSettings").sub("header"); h != nil && h.text("type") != "" && h.text("type") != "none" {
 			return nil, nil, errors.New("TCP with an HTTP header is not in the new engine yet")
@@ -275,6 +287,43 @@ func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
 		return nil, nil, fmt.Errorf("the transport %s is not in the new engine yet", network)
 	}
 	return
+}
+
+// kcpMasks reads finalmask: the first mask is next to the data.
+func kcpMasks(n *node) (out []stream.KCPMask, err error) {
+	if n == nil {
+		return
+	}
+	for _, m := range n.objects("udp") {
+		if t := m.text("type"); t != "mkcp-legacy" {
+			return nil, fmt.Errorf("the mask %s is not in the new engine yet", t)
+		}
+		s := m.sub("settings")
+		out = append(out, stream.KCPMask{Header: s.text("header"), Value: s.text("value")})
+	}
+	if len(n.objects("tcp")) > 0 || n.find("quicParams") != nil {
+		return nil, errors.New("finalmask for something else than mKCP is not in the new engine yet")
+	}
+	return
+}
+
+// echOf reads what Xray has for ECH: the keys in base64, or where to ask for them, "https://1.1.1.1/dns-query" or
+// "name.example+udp://1.1.1.1".
+func echOf(s string) (*config.ECH, error) {
+	if s == "" {
+		return nil, nil
+	}
+	if !strings.Contains(s, "://") {
+		return &config.ECH{Config: s}, nil
+	}
+	name, server, ok := strings.Cut(s, "+")
+	if !ok {
+		name, server = "", s
+	}
+	if strings.HasPrefix(server, "h2c://") {
+		return nil, errors.New("ECH with DNS over h2c is not in the new engine yet")
+	}
+	return &config.ECH{Name: name, DNS: server}, nil
 }
 
 func xhttp(c *node, tr *config.Transport) error {

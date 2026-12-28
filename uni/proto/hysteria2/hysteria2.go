@@ -127,7 +127,7 @@ func (h *client) open(ctx context.Context) (*session, error) {
 	if pc, err = h.c.obfuscate(pc); err != nil {
 		return nil, err // checked in New
 	}
-	c, err := quicx.Dial(ctx, pc, h.c.Server, h.c.TLS.Standard(), quicx.Options{StreamWindow: window, ConnWindow: connWindow,
+	c, err := quicx.Open(ctx, pc, h.c.Server, &h.c.TLS, quicx.Options{StreamWindow: window, ConnWindow: connWindow,
 		IdleTimeout: idleTimeout, KeepAlive: keepAlive, Datagrams: true, Chrome: h.c.TLS.Fingerprint != "" && h.c.Obfs == ""})
 	if err != nil {
 		return nil, fmt.Errorf("hysteria2: %w", err)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/quicx/bbr"
+	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 )
 
 // Options of a connection. Zero values mean the defaults of the library.
@@ -68,6 +69,18 @@ func asSocket(pc uni.PacketConn, server uni.Target) (net.PacketConn, net.Addr, e
 		peer.IP = server.IP.AsSlice()
 	}
 	return &socket{PacketConn: pc, server: server, peer: peer}, peer, nil
+}
+
+// Open is Dial with the TLS config of the engine: with ECH, if it is there.
+func Open(ctx context.Context, pc uni.PacketConn, server uni.Target, c *tlsx.Config, o Options) (*Conn, error) {
+	t, err := c.Hidden(ctx)
+	if err != nil {
+		_ = pc.Close()
+		return nil, err
+	}
+	x, err := Dial(ctx, pc, server, t, o)
+	c.Refused(err)
+	return x, err
 }
 
 // Dial takes pc over: it is closed together with the connection, or right away on an error.

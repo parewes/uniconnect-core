@@ -1,7 +1,9 @@
 package importer
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"strconv"
@@ -212,7 +214,17 @@ func singboxTLS(n *node) (*config.TLS, error) {
 		t.Reality = &config.Reality{Key: r.text("public_key"), ShortID: r.text("short_id")}
 	}
 	if e := n.sub("ech"); e != nil && e.yes("enabled") {
-		return nil, errors.New("ECH is not in the new engine yet")
+		t.ECH = &config.ECH{Name: e.text("query_server_name")}
+		if e.text("config_path") != "" {
+			return nil, errors.New("the keys of ECH in a file are not in the new engine yet")
+		}
+		if l := e.list("config"); len(l) > 0 {
+			block, _ := pem.Decode([]byte(strings.Join(l, "\n") + "\n"))
+			if block == nil || block.Type != "ECH CONFIGS" {
+				return nil, errors.New("bad keys of ECH")
+			}
+			t.ECH.Config = base64.StdEncoding.EncodeToString(block.Bytes)
+		}
 	}
 	return t, nil
 }

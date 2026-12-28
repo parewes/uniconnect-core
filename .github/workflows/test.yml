@@ -19,7 +19,7 @@ jobs:
       - name: Protocol tests
         # the failing lines also go into an annotation: it is readable without signing in, the full log is not
         run: |
-          go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m -skip '^(TestNativeEngine|TestThirdStage|TestWebSocketPlugins)$' ./... > test.log 2>&1 || {
+          go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m -skip '^(TestNativeEngine|TestThirdStage|TestWebSocketPlugins|TestXrayFeatures)$' ./... > test.log 2>&1 || {
             cat test.log
             short() { cut -c1-250 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
             echo "::error::$(grep -E '^ *--- FAIL|_test\.go:[0-9]+:|^FAIL|^panic|^fatal error' test.log | head -n 30 | short)...%0A$(tail -n 10 test.log | short)"
@@ -60,6 +60,7 @@ jobs:
           run units ./uni/... ./uniout/... ./policyout/...
           run servers -run '^TestNativeEngine$' ./unicore
           run third -run '^(TestThirdStage|TestWebSocketPlugins)$' ./unicore
+          run xray -run '^TestXrayFeatures$' ./unicore
           run program -run '^(TestEngineChoice|TestNoOpenVLESS|TestFormat3.*|TestConnectionsAfterReload|TestE2EProtocols|TestE2EProtocolsOldEngines|TestReload.*|TestRenew)$' ./unicore
           # the command line: the same config with the new engine and without it
           echo '{"outbounds":[{"type":"trojan","tag":"a","server":"example.com","server_port":443,"password":"p","tls":{"enabled":true}},{"type":"direct","tag":"d"}]}' > engines.json
@@ -168,7 +169,7 @@ jobs:
         run: |
           esc() { cut -c1-260 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
           go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v ./uni/... ./uniout/... ./policyout/... > units.log 2>&1 || true
-          go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v -run '^(TestNativeEngine|TestThirdStage|TestWebSocketPlugins)$' ./unicore > servers.log 2>&1 || true
+          go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v -run '^(TestNativeEngine|TestThirdStage|TestWebSocketPlugins|TestXrayFeatures)$' ./unicore > servers.log 2>&1 || true
           # the whole program: only races count here, the rest of it is tested above
           go test -race -gcflags=all=-d=checkptr=0 -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v -run '^(TestE2EProtocols|TestFormat3.*|TestReload.*|TestRenew)$' ./unicore > program.log 2>&1 || true
           cat units.log servers.log program.log

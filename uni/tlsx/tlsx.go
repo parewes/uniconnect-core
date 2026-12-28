@@ -34,6 +34,7 @@ type Config struct {
 	SmallKeys bool
 	// TLS12 forbids TLS 1.3.
 	TLS12 bool
+	ECH   *ECH
 }
 
 // SessionIDAt is where the session id is in every ClientHello (without the header of the record).
@@ -104,6 +105,9 @@ func (c *Config) Check() error {
 			return errors.New("tls: a pinned certificate hash must be 32 bytes")
 		}
 	}
+	if c.ECH != nil && (c.Reality != nil || c.TLS12 || c.SignHello != nil) {
+		return errors.New("tls: ECH works neither with REALITY nor with ShadowTLS nor without TLS 1.3")
+	}
 	if c.Reality != nil {
 		return c.Reality.check()
 	}
@@ -119,6 +123,26 @@ func (c *Config) verify(raw [][]byte, _ [][]*x509.Certificate) error {
 		}
 	}
 	return errors.New("tls: the certificate of the server is not the pinned one")
+}
+
+// Hidden is Standard with the keys of ECH in it. They may have to be asked for.
+func (c *Config) Hidden(ctx context.Context) (*tls.Config, error) {
+	t := c.Standard()
+	if c.ECH == nil {
+		return t, nil
+	}
+	var err error
+	t.EncryptedClientHelloConfigList, err = c.ECH.list(ctx, c.ServerName)
+	return t, err
+}
+
+// Refused must see the error of every handshake: the keys of ECH may have changed.
+func (c *Config) Refused(err error) {
+	var std *tls.ECHRejectionError
+	var browser *utls.ECHRejectionError
+	if c.ECH != nil && (errors.As(err, &std) || errors.As(err, &browser)) {
+		c.ECH.wrong()
+	}
 }
 
 // Standard is the config as crypto/tls has it: QUIC and the plain client use it.
@@ -154,10 +178,15 @@ func (c *Config) Client(ctx context.Context, conn net.Conn) (Conn, error) {
 	case c.Fingerprint != "":
 		out, err = c.browser(ctx, conn)
 	default:
-		t := tls.Client(conn, c.Standard())
+		var cfg *tls.Config
+		if cfg, err = c.Hidden(ctx); err != nil {
+			break
+		}
+		t := tls.Client(conn, cfg)
 		out, err = stdConn{t}, t.HandshakeContext(ctx)
 	}
 	if err != nil {
+		c.Refused(err)
 		_ = conn.Close()
 		return nil, err
 	}
@@ -173,6 +202,14 @@ func (c *Config) browser(ctx context.Context, conn net.Conn) (Conn, error) {
 		DynamicRecordSizingDisabled: true}
 	if len(c.PinnedSHA256) > 0 {
 		cfg.InsecureSkipVerify, cfg.VerifyPeerCertificate = true, c.verify
+	}
+	if c.ECH != nil {
+		if cfg.EncryptedClientHelloConfigList, err = c.ECH.list(ctx, c.ServerName); err != nil {
+			return nil, err
+		}
+		if c.HTTP1 { // the hello inside takes it from here
+			cfg.NextProtos = []string{"http/1.1"}
+		}
 	}
 	if c.SmallKeys {
 		if small, ok := smallKeys[id.Client]; ok {

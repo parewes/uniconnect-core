@@ -178,6 +178,8 @@ type thirdCase struct {
 	via  uni.Dialer
 	// again: it also has to come back after the network has broken everything that was open
 	again bool
+	// inner: a page over TLS as well
+	inner bool
 }
 
 // TestThirdStage checks the less common protocols against servers of others. What the client gets has come through the
@@ -410,30 +412,9 @@ func TestThirdStage(t *testing.T) {
 		if !c.again {
 			continue
 		}
-		t.Run("reconnect: "+c.name, func(t *testing.T) {
-			via := &cutter{}
-			c.via = via
-			set, id := thirdSet(t, c)
-			defer set.Close()
-			o, err := set.Outbound(id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for i := 0; i < 4; i++ {
-				for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-					if err = nativeGet(e, o, "127.0.0.1"); err == nil {
-						break
-					}
-					if time.Now().After(end) {
-						t.Fatalf("connection %d: %v", i+1, err)
-					}
-				}
-				if n := via.cut(); n == 0 {
-					t.Fatalf("connection %d: nothing was opened", i+1)
-				}
-			}
-		})
+		t.Run("reconnect: "+c.name, func(t *testing.T) { reconnects(t, e, c) })
 	}
+
 	t.Run("hysteria 1 changes ports", func(t *testing.T) {
 		via := &mapper{to: uint16(udp("hy1")), ports: map[uint16]bool{}}
 		c := thirdCase{via: via, udp: true, from: sb("hysteria", udp("hy1"), obj{"server_ports": []string{"20000:29999"}, "hop_interval": "5s", "auth_str": e2ePass, "up_mbps": 500, "down_mbps": 500, "tls": clientTLS("hysteria")})}
@@ -503,6 +484,9 @@ func runThird(t *testing.T, e *e2eEnv, c thirdCase) {
 		return
 	}
 	nativeTCP(t, e, o)
+	if c.inner {
+		nativeTLS(t, e, o)
+	}
 	if c.udp {
 		nativeUDP(t, o, uni.NewTarget("127.0.0.1", uint16(e.udpPort)))
 	}
@@ -566,5 +550,30 @@ func nativeHalf(t *testing.T, o uni.Outbound) {
 	}
 	if got, err := io.ReadAll(c); string(got) != "question" {
 		t.Fatalf("%q, %v", got, err)
+	}
+}
+
+// reconnects: the network breaks everything that is open, and the server has to be reached again soon.
+func reconnects(t *testing.T, e *e2eEnv, c thirdCase) {
+	via := &cutter{}
+	c.via = via
+	set, id := thirdSet(t, c)
+	defer set.Close()
+	o, err := set.Outbound(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if err = nativeGet(e, o, "127.0.0.1"); err == nil {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("connection %d: %v", i+1, err)
+			}
+		}
+		if n := via.cut(); n == 0 {
+			t.Fatalf("connection %d: nothing was opened", i+1)
+		}
 	}
 }

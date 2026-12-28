@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 	"github.com/parewes/uniconnect-core/v2/uni/wire"
 )
 
@@ -108,12 +107,9 @@ type visionConn struct {
 	recType   byte
 }
 
-func newVision(c, tls net.Conn, id [16]byte) (net.Conn, error) {
-	raw, rest, err := tlsx.Unwrap(tls)
-	if err != nil {
-		return nil, err
-	}
-	return &visionConn{Conn: c, raw: raw, rest: rest, id: id, w: watcher{left: 8}, padded: true, pad: true}, nil
+// newVision: raw is what remains of c without its encryption, rest what the encryption has read ahead.
+func newVision(c, raw net.Conn, rest func() []byte, id [16]byte) net.Conn {
+	return &visionConn{Conn: c, raw: raw, rest: rest, id: id, w: watcher{left: 8}, padded: true, pad: true}
 }
 
 func (c *visionConn) Read(p []byte) (int, error) {

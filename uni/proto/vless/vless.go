@@ -12,6 +12,7 @@ import (
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/mux"
 	"github.com/parewes/uniconnect-core/v2/uni/stream"
+	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 	"github.com/parewes/uniconnect-core/v2/uni/wire"
 )
 
@@ -28,7 +29,7 @@ type Config struct {
 	Server     uni.Target
 	ID         string
 	Flow       string // "" or "xtls-rprx-vision" (also with "-udp443")
-	Encryption string // "" or "none"
+	Encryption string // "", "none" or "mlkem768x25519plus.…"
 	PlainUDP   bool   // one peer per connection instead of XUDP: for old servers
 	Stream     stream.Config
 }
@@ -38,6 +39,7 @@ type client struct {
 	flow   string
 	plain  bool
 	stream *stream.Stream
+	crypt  *encryption // nil: there is none
 }
 
 // New checks the config; via is how the server is reached.
@@ -46,19 +48,22 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vless: %w", err)
 	}
+	var crypt *encryption
 	if c.Encryption != "" && c.Encryption != "none" {
-		return nil, errors.New("vless: encryption is not implemented yet")
+		if crypt, err = newEncryption(c.Encryption); err != nil {
+			return nil, fmt.Errorf("vless: %w", err)
+		}
 	}
 	s, err := stream.New(c.Stream, via, c.Server)
 	if err != nil {
 		return nil, fmt.Errorf("vless: %w", err)
 	}
-	v := &client{id: id, plain: c.PlainUDP, stream: s}
+	v := &client{id: id, plain: c.PlainUDP, stream: s, crypt: crypt}
 	switch strings.TrimSuffix(c.Flow, "-udp443") {
 	case "":
 	case flowVision:
-		if !s.Plain() {
-			return nil, errors.New("vless: the Vision flow needs TLS or REALITY without another transport")
+		if !s.Plain() && crypt == nil {
+			return nil, errors.New("vless: the Vision flow needs TLS or REALITY without another transport, or the encryption")
 		}
 		v.flow = flowVision
 	default:
@@ -104,12 +109,25 @@ func (v *client) open(ctx context.Context, command byte, to uni.Target) (net.Con
 	if err != nil {
 		return nil, err
 	}
+	if v.crypt != nil {
+		s, err := v.crypt.client(ctx, c)
+		if err != nil {
+			return nil, fmt.Errorf("vless: %w", err)
+		}
+		var out net.Conn = wire.NewHeadConn(s, head, skipResponse)
+		if v.flow == flowVision { // only the encryption is dropped then, not what is outside of it
+			out = newVision(out, s.under(), s.rest, v.id)
+		}
+		return out, nil
+	}
 	var out net.Conn = wire.NewHeadConn(c, head, skipResponse)
 	if v.flow == flowVision {
-		if out, err = newVision(out, c, v.id); err != nil {
+		raw, rest, err := tlsx.Unwrap(c)
+		if err != nil {
 			_ = c.Close()
 			return nil, err
 		}
+		out = newVision(out, raw, rest, v.id)
 	}
 	return out, nil
 }

@@ -104,7 +104,7 @@ func (h *client) open(ctx context.Context) (*session, error) {
 		o.number.Store(mrand.Uint32() & 0xffff)
 		pc = o
 	}
-	c, err := quicx.Dial(ctx, pc, h.c.Server, h.c.TLS.Standard(), quicx.Options{StreamWindow: window, ConnWindow: connWindow, IdleTimeout: idle, KeepAlive: keepAlive, Datagrams: true})
+	c, err := quicx.Open(ctx, pc, h.c.Server, &h.c.TLS, quicx.Options{StreamWindow: window, ConnWindow: connWindow, IdleTimeout: idle, KeepAlive: keepAlive, Datagrams: true})
 	if err != nil {
 		return nil, fmt.Errorf("hysteria: %w", err)
 	}
