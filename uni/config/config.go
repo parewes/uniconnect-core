@@ -123,7 +123,7 @@ type Transport struct {
 
 	Mux      string `json:"mux,omitempty"`      // ws: v2ray | gost, for the plugins of Shadowsocks
 	Password string `json:"password,omitempty"` // shadowtls, restls
-	Version  int    `json:"version,omitempty"`  // shadowtls
+	Version  int    `json:"version,omitempty"`  // shadowtls; of smux with mux: gost
 	Script   string `json:"script,omitempty"`   // restls
 	Hint     string `json:"hint,omitempty"`     // restls: tls12 | tls13
 }

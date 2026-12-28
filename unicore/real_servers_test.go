@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"filippo.io/edwards25519"
+
+	"github.com/parewes/uniconnect-core/v2/uni/config"
 )
 
 // The programs of the authors of the protocols. UNICONNECT_SERVERS is the folder with them, see .github/workflows/test.yml.
@@ -230,7 +232,7 @@ func TestRealServers(t *testing.T) {
 		{"relay", "&nodelay=true", obj{}},
 		{"relay+tls", "", obj{"tls": true, "client-fingerprint": "chrome"}},
 		{"relay+mtls", "", obj{"tls": true, "mux": true}},
-		{"relay+mtcp", "", obj{"mux": true}},
+		{"relay+mtcp", "&mux.version=1", obj{"mux": true}},
 	} {
 		t.Run("gost "+c.scheme+c.options, func(t *testing.T) {
 			port := freePort(t)
@@ -242,6 +244,22 @@ func TestRealServers(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("gost relay+mtcp with smux 2", func(t *testing.T) { // what a server has by itself; Clash has no words for it
+		port := freePort(t)
+		program(t, port, nil, filepath.Join(dir, "gost"), "-L", fmt.Sprintf("relay+mtcp://u:%s@127.0.0.1:%d", e2ePass, port))
+		set, err := config.NewSet([]config.Server{{ID: "x", Protocol: config.GostRelay, Address: "127.0.0.1", Port: uint16(port), Username: "u", Password: e2ePass,
+			Transport: &config.Transport{Type: "raw", Mux: "gost", Version: 2}}}, config.Env{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer set.Close()
+		o, err := set.Outbound("x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		nativeTCP(t, e, o)
+	})
 
 	// ---------- TrustTunnel ----------
 	t.Run("trusttunnel", func(t *testing.T) {

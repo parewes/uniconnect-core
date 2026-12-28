@@ -489,6 +489,9 @@ func runThird(t *testing.T, e *e2eEnv, c thirdCase) {
 	if raceDetector && strings.Contains(c.name, "restls") {
 		t.Skip("restls-client-go reads a counter without a lock, only to print it when debugging")
 	}
+	if raceDetector && c.name == "v2ray tls" {
+		t.Skip("Xray, the server here, has a race of its own around its certificates")
+	}
 	set, id := thirdSet(t, c)
 	defer set.Close()
 	o, err := set.Outbound(id)

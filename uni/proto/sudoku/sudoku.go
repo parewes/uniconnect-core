@@ -23,8 +23,6 @@ import (
 	"sync"
 	"time"
 
-	"filippo.io/edwards25519"
-
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/browser"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/sudoku/record"
@@ -90,16 +88,11 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 	return s, nil
 }
 
-// seedOf is the same for the private key of a client and the public key of its server. A private key is tried first, as
-// the program of the authors does: half of them look like a public key too, and hardly any public key is a private one.
+// seedOf is the same for the private key of a client and the public key of its server. Whatever is not a private key stays
+// as it is: that is how the server takes its own.
 func seedOf(key string) string {
 	if p, err := record.RecoverPublicKey(key); err == nil {
 		return record.EncodePoint(p)
-	}
-	if b, err := hex.DecodeString(key); err == nil && len(b) == 32 {
-		if p, err := new(edwards25519.Point).SetBytes(b); err == nil {
-			return record.EncodePoint(p)
-		}
 	}
 	return key
 }

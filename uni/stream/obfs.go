@@ -177,8 +177,11 @@ type smuxConn struct {
 
 func (c *smuxConn) Close() error { return errors.Join(c.Stream.Close(), c.session.Close()) }
 
-func gostMux(c net.Conn) (net.Conn, error) {
+func gostMux(c net.Conn, version int) (net.Conn, error) {
 	cfg := smux.DefaultConfig()
+	if version != 0 {
+		cfg.Version = version
+	}
 	cfg.KeepAliveDisabled = true
 	s, err := smux.Client(c, cfg)
 	if err != nil {

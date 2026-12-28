@@ -36,7 +36,8 @@ type Config struct {
 	XHTTP *XHTTP
 
 	// ws, httpupgrade: the plugins of Shadowsocks put one stream of a multiplexer inside: "v2ray" (v2ray-plugin) or "gost"
-	// (gost-plugin). The latter also works without them, for the relay of gost.
+	// (gost-plugin). The latter also works without them, for the relay of gost: there
+	// Version is that of smux, 1 by default; gost itself has 2 for the listener mtcp and 1 for the others.
 	Mux string
 
 	// shadowtls, restls
@@ -139,7 +140,7 @@ func New(cfg Config, via uni.Dialer, server uni.Target) (*Stream, error) {
 			if cfg.Mux == "v2ray" {
 				return mux.NewCool(c, uni.NewTarget("127.0.0.1", 0))
 			}
-			return gostMux(c)
+			return gostMux(c, cfg.Version)
 		}
 	default:
 		return nil, fmt.Errorf("unknown multiplexer %q", cfg.Mux)
