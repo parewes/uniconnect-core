@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/parewes/uniconnect-core/v2/uni/browser"
 	"github.com/parewes/uniconnect-core/v2/uni/config"
 	"github.com/parewes/uniconnect-core/v2/uni/stream"
 )
@@ -211,10 +212,19 @@ func linkStream(s *config.Server, q url.Values, always bool) error {
 			t.KCP.Masks = append(t.KCP.Masks, m)
 		}
 	case "tcp", "raw":
-		if h := q.Get("headerType"); h != "" && h != "none" {
-			return errors.New("TCP with an HTTP header is not in the new engine yet")
+		switch h := q.Get("headerType"); h {
+		case "", "none":
+			return nil
+		case "http":
+			comma := func(s string) []string { return strings.FieldsFunc(s, func(r rune) bool { return r == ',' }) }
+			x := &stream.HTTPHeader{Paths: comma(q.Get("path"))}
+			if hosts := comma(q.Get("host")); len(hosts) > 0 { // the rest as other programs do it
+				x.Headers = map[string][]string{"Host": hosts, "User-Agent": {browser.UserAgent()}, "Accept-Encoding": {"gzip, deflate"}, "Connection": {"keep-alive"}, "Pragma": {"no-cache"}}
+			}
+			t = &config.Transport{Type: "http-header", Header: x}
+		default:
+			return fmt.Errorf("the header %s of TCP is not in the new engine", h)
 		}
-		return nil
 	case "ws", "httpupgrade":
 		t.Type = kind
 	case "grpc":

@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/parewes/uniconnect-core/v2/uni/config"
+	"github.com/parewes/uniconnect-core/v2/uni/group"
 	"github.com/parewes/uniconnect-core/v2/uni/stream"
 )
 
@@ -42,6 +46,7 @@ func (r *Result) xrayGroup(n *node) {
 	id := func(tag string) string { return n.path + "/" + tag }
 	main := "" // without a balancer the first server has the name of the whole
 	ids := map[string]string{}
+	plainly := map[string]bool{} // outbounds that send everything directly and change nothing
 	var tags []string
 	for i, o := range list {
 		tag := first(o.text("tag"), fmt.Sprintf("node%d", i))
@@ -53,14 +58,20 @@ func (r *Result) xrayGroup(n *node) {
 	}
 	known := map[string]bool{}
 	for i, o := range list {
-		if service(o.text("protocol")) {
+		if p := o.text("protocol"); service(p) {
 			if via := o.sub("streamSettings").sub("sockopt"); via != nil || o.sub("settings").find("fragment", "noises") != nil {
 				r.warn("%s: %s with fragmentation or noise is not in the new engine yet", n.path, tags[i])
+			} else if p = strings.ToLower(p); p == "freedom" || p == "direct" {
+				plainly[tags[i]] = true
 			}
+		}
+	}
+	for i, o := range list {
+		if service(o.text("protocol")) {
 			continue
 		}
 		s, via, err := xray(o)
-		if via != "" {
+		if via != "" && !plainly[via] {
 			if s.Via = ids[via]; s.Via == "" {
 				err = errors.Join(err, fmt.Errorf("it goes through %q, which is not here", via))
 			}
@@ -71,53 +82,85 @@ func (r *Result) xrayGroup(n *node) {
 		known[tags[i]] = len(r.Servers) > before
 	}
 	if balancer != nil {
-		g := config.Group{ID: n.path, Type: "random"}
-		balancer.skip("tag")
-		strategy := balancer.sub("strategy")
-		switch strings.ToLower(strategy.text("type")) {
-		case "leastping":
-			g.Type = "urltest"
-		case "leastload":
-			g.Type = "least-load"
-		case "roundrobin":
-			g.Type = "round-robin"
-		}
-		for _, prefix := range balancer.list("selector") {
-			for _, tag := range tags {
-				if strings.HasPrefix(tag, prefix) && known[tag] && !has(g.Members, ids[tag]) {
-					g.Members = append(g.Members, ids[tag])
-				}
-			}
-		}
-		if f := balancer.text("fallbackTag"); known[f] {
-			g.Default = ids[f]
-		}
-		if o := n.sub("observatory"); o != nil { // how to measure
-			g.URL, g.Interval = o.text("probeUrl", "probeURL"), o.text("probeInterval")
-			o.skip("subjectSelector", "enableConcurrency")
-		}
-		if o := n.sub("burstObservatory"); o != nil {
-			o.skip("subjectSelector")
-			p := o.sub("pingConfig")
-			g.URL, g.Interval = first(g.URL, p.text("destination")), first(g.Interval, p.text("interval"))
-			p.skip("timeout", "sampling", "connectivity")
-		}
-		balancer.unread()
-		if len(g.Members) == 0 {
-			r.warn("%s: no servers are left in the group", n.path)
-			return
-		}
-		r.Groups = append(r.Groups, g)
+		r.balancer(n, balancer, tags, ids, known)
 	}
 }
 
-func has(l []string, s string) bool {
-	for _, x := range l {
-		if x == s {
-			return true
+func (r *Result) balancer(n, balancer *node, tags []string, ids map[string]string, known map[string]bool) {
+	matches := func(prefixes []string, tag string) bool {
+		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(tag, p) })
+	}
+	g := config.Group{ID: n.path, Type: "random"}
+	balancer.skip("tag")
+	strategy := balancer.sub("strategy")
+	kind := strings.ToLower(strategy.text("type"))
+	switch kind {
+	case "leastping":
+		g.Type = "urltest"
+	case "leastload":
+		g.Type = "least-load"
+	case "roundrobin":
+		g.Type = "round-robin"
+	case "", "random":
+	default:
+		r.warn("%s: the strategy %s is not in the new engine", n.path, kind)
+	}
+	selector := balancer.list("selector")
+	for _, tag := range tags {
+		if matches(selector, tag) && known[tag] {
+			g.Members = append(g.Members, ids[tag])
 		}
 	}
-	return false
+	if f := balancer.text("fallbackTag"); known[f] {
+		g.Default = ids[f]
+	} else if f != "" {
+		r.warn("%s: the fallback %q is not a server", n.path, f)
+	}
+	// how to measure
+	watched := func(o *node) {
+		if s := o.list("subjectSelector"); slices.ContainsFunc(tags, func(tag string) bool { return matches(selector, tag) && known[tag] && !matches(s, tag) }) {
+			r.warn("%s: not all servers of the balancer are measured", n.path)
+		}
+	}
+	if o := n.sub("observatory"); o != nil {
+		watched(o)
+		g.URL, g.Interval = o.text("probeUrl", "probeURL"), o.text("probeInterval")
+		g.Probe = &group.Probe{URL: g.URL, Interval: span(g.Interval), Together: o.yes("enableConcurrency")}
+	}
+	if o := n.sub("burstObservatory"); o != nil {
+		watched(o)
+		p := o.sub("pingConfig")
+		g.URL, g.Interval = p.text("destination"), p.text("interval")
+		g.Probe = &group.Probe{URL: g.URL, Interval: span(g.Interval), Timeout: span(p.text("timeout")), Samples: p.whole("sampling"), Method: strings.ToUpper(p.text("httpMethod")),
+			Connectivity: p.text("connectivity")}
+		if g.Probe.Samples <= 0 {
+			g.Probe.Samples = 10
+		}
+	}
+	if o := strategy.sub("settings"); o != nil && g.Type == "least-load" {
+		g.Load = group.Load{Expected: max(0, o.whole("expected")), MaxRTT: span(o.text("maxRTT"))}
+		g.Load.Tolerance, _ = strconv.ParseFloat(o.text("tolerance"), 64)
+		g.Load.Tolerance = min(max(g.Load.Tolerance, 0), 1)
+		for _, b := range o.list("baselines") {
+			g.Load.Baselines = append(g.Load.Baselines, span(b))
+		}
+		slices.Sort(g.Load.Baselines)
+	}
+	balancer.unread()
+	if len(g.Members) == 0 {
+		r.warn("%s: no servers are left in the group", n.path)
+		return
+	}
+	r.Groups = append(r.Groups, g)
+}
+
+// span is a duration of Xray: "1m30s", or a number of nanoseconds.
+func span(s string) time.Duration {
+	if d, err := time.ParseDuration(s); err == nil {
+		return d
+	}
+	n, _ := strconv.ParseInt(s, 10, 64)
+	return time.Duration(n)
 }
 
 // service outbounds are not servers.
@@ -148,8 +191,10 @@ func xray(n *node) (s config.Server, via string, err error) {
 	user.skip("level", "email", "alterId", "seed", "testpre", "testseed")
 	server.skip("level", "email")
 	if m := first2(st.sub("multiplex"), user.sub("multiplex")); m != nil {
-		n.r.warn("%s: multiplexing is not in the new engine yet, connections will be separate", n.path)
-		m.skip("concurrency", "xudpConcurrency", "maxInnerConns", "xudpMaxInnerConns", "xudpProxyUDP443", "maxReuseTimes", "xudpMaxReuseTimes")
+		x := &config.Multiplex{Protocol: config.Cool, Concurrency: m.whole("concurrency"), UDPConcurrency: m.whole("xudpConcurrency"), UDP443: m.text("xudpProxyUDP443")}
+		if strings.EqualFold(n.text("protocol"), "vless") && (x.Concurrency != 0 || x.UDPConcurrency != 0) { // the others do not look at it
+			s.Multiplex = x
+		}
 	}
 	switch p := strings.ToLower(n.text("protocol")); p {
 	case "vless":
@@ -203,6 +248,26 @@ func first2(a, b *node) *node {
 	return b
 }
 
+// lists reads headers whose values may be lists.
+func lists(n *node) map[string][]string {
+	if n == nil {
+		return nil
+	}
+	out := map[string][]string{}
+	for k, v := range n.m {
+		n.skip(k)
+		switch x := v.(type) {
+		case string:
+			out[k] = []string{x}
+		case []any:
+			for _, s := range x {
+				out[k] = append(out[k], plain(s))
+			}
+		}
+	}
+	return out
+}
+
 func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
 	if n == nil {
 		return
@@ -253,10 +318,17 @@ func xrayStream(n *node) (t *config.TLS, tr *config.Transport, err error) {
 		c.skip("seed")
 		tr.KCP.Masks, err = kcpMasks(mask)
 	case "tcp", "raw":
-		if h := n.sub("tcpSettings", "rawSettings").sub("header"); h != nil && h.text("type") != "" && h.text("type") != "none" {
-			return nil, nil, errors.New("TCP with an HTTP header is not in the new engine yet")
+		h := n.sub("tcpSettings", "rawSettings").sub("header")
+		switch kind := strings.ToLower(h.text("type")); kind {
+		case "", "none":
+			tr = nil
+		case "http":
+			q := h.sub("request")
+			tr.Type, tr.Header = "http-header", &stream.HTTPHeader{Method: q.text("method"), Version: q.text("version"), Paths: q.list("path"), Headers: lists(q.sub("headers"))}
+			h.skip("response") // the server knows what it answers
+		default:
+			return nil, nil, fmt.Errorf("the header %s of TCP is not in the new engine", kind)
 		}
-		tr = nil
 	case "ws", "websocket":
 		c := n.sub("wsSettings")
 		tr.Type, tr.Path = "ws", c.text("path")

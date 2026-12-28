@@ -459,7 +459,7 @@ func thirdSet(t *testing.T, c thirdCase) (set *config.Set, id string) {
 	if len(r.Warnings) > 0 {
 		t.Fatalf("the importer: %q", r.Warnings)
 	}
-	set, err := config.NewSet(r.Servers, config.Env{Direct: c.via})
+	set, err := config.NewSetWithGroups(r.Servers, r.Groups, config.Env{Direct: c.via})
 	if err != nil {
 		t.Fatal(err)
 	}

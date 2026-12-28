@@ -115,8 +115,11 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		return
 	}
 	if mux := n.sub("multiplex"); mux != nil && mux.yes("enabled") {
-		n.r.warn("%s: multiplexing is not in the new engine yet, connections will be separate", n.path)
-		mux.skip("protocol", "max_connections", "min_streams", "max_streams", "padding", "brutal")
+		s.Multiplex = &config.Multiplex{Protocol: mux.text("protocol"), MaxConnections: mux.whole("max_connections"), MinStreams: mux.whole("min_streams"),
+			MaxStreams: mux.whole("max_streams"), Padding: mux.yes("padding")}
+		if err = brutal(mux.sub("brutal")); err != nil {
+			return
+		}
 	}
 	switch typ {
 	case "vless", "vmess":
@@ -200,6 +203,15 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		}
 	}
 	return
+}
+
+// brutal needs a module in the kernel of Linux.
+func brutal(n *node) error {
+	if n.yes("enabled") {
+		return errors.New("TCP Brutal is not in the new engine")
+	}
+	n.skip("up_mbps", "down_mbps", "up", "down")
+	return nil
 }
 
 func singboxTLS(n *node) (*config.TLS, error) {

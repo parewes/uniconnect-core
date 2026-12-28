@@ -101,15 +101,89 @@ func create(ctx context.Context, logger log.ContextLogger, tag, typ string, opti
 	if w, ok := options.(option.DialerOptionsWrapper); ok {
 		dial = w.TakeDialerOptions()
 	}
-	s, networks, err := read(ctx, typ, options, dial)
+	p, networks, err := read(ctx, typ, options, dial)
 	if err != nil {
 		return nil, err
 	}
-	if why := untested(s); why != "" {
-		return nil, errors.New(why + notTested)
+	for _, s := range p.used {
+		if why := untested(s); why != "" {
+			return nil, errors.New(why + notTested)
+		}
 	}
-	return assemble(ctx, logger, tag, typ, s, networks, dial)
+	return assemble(ctx, logger, tag, typ, p, networks, dial)
 }
+
+// plan is what stands behind one outbound: a server, a chain of them or a balancer.
+type plan struct {
+	servers []config.Server
+	groups  []config.Group
+	main    string
+	used    []*config.Server // those that main leads to
+}
+
+func single(s *config.Server) *plan {
+	if s.ID == "" {
+		s.ID = "server"
+	}
+	p := &plan{servers: []config.Server{*s}, main: s.ID}
+	p.used = []*config.Server{&p.servers[0]}
+	return p
+}
+
+// reach fills used in.
+func (p *plan) reach() error {
+	seen := map[string]bool{}
+	var visit func(id string) error
+	visit = func(id string) error {
+		if id == "" || seen[id] {
+			return nil
+		}
+		seen[id] = true
+		for i := range p.servers {
+			if s := &p.servers[i]; s.ID == id {
+				p.used = append(p.used, s)
+				return visit(s.Via)
+			}
+		}
+		for i := range p.groups {
+			if g := &p.groups[i]; g.ID == id {
+				for _, m := range append(slices.Clone(g.Members), g.Default) {
+					if err := visit(m); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("%q is not here", id)
+	}
+	return visit(p.main)
+}
+
+func (p *plan) build(via uni.Dialer, env config.Env) (uni.Outbound, error) {
+	if len(p.groups) == 0 && p.used[0].Via == "" {
+		return p.used[0].Build(via, env)
+	}
+	env.Direct = via
+	set, err := config.NewSetWithGroups(p.servers, p.groups, env)
+	if err != nil {
+		return nil, err
+	}
+	o, err := set.Outbound(p.main)
+	if err != nil {
+		_ = set.Close()
+		return nil, err
+	}
+	return together{o, set}, nil
+}
+
+// together closes everything that stands behind an outbound.
+type together struct {
+	uni.Outbound
+	set *config.Set
+}
+
+func (t together) Close() error { return errors.Join(t.Outbound.Close(), t.set.Close()) }
 
 const notTested = " has not been tested on the new engine yet"
 
@@ -136,7 +210,7 @@ func RegisterNative(registry *outbound.Registry) {
 		if onlyTCP(s) {
 			networks = networks[:1]
 		}
-		h, err := assemble(ctx, logger, tag, s.Protocol, s, networks, o.DialerOptions)
+		h, err := assemble(ctx, logger, tag, s.Protocol, single(s), networks, o.DialerOptions)
 		if err != nil {
 			return nil, err
 		}
@@ -148,8 +222,8 @@ func RegisterNative(registry *outbound.Registry) {
 	})
 }
 
-func assemble(ctx context.Context, logger log.ContextLogger, tag, typ string, s *config.Server, networks []string, dial option.DialerOptions) (*Outbound, error) {
-	d, err := dialer.New(ctx, dial, hasDomain(s))
+func assemble(ctx context.Context, logger log.ContextLogger, tag, typ string, p *plan, networks []string, dial option.DialerOptions) (*Outbound, error) {
+	d, err := dialer.New(ctx, dial, slices.ContainsFunc(p.used, hasDomain))
 	if err != nil {
 		return nil, err
 	}
@@ -173,19 +247,10 @@ func assemble(ctx context.Context, logger log.ContextLogger, tag, typ string, s 
 	h := &Outbound{
 		Adapter: outbound.NewAdapterWithDialerOptions(typ, tag, networks, dial),
 		logger:  logger,
-		build:   func() (uni.Outbound, error) { return s.Build(v, env) },
+		build:   func() (uni.Outbound, error) { return p.build(v, env) },
 		via:     v,
-		tunnel:  s.Protocol == config.WireGuardP,
-	}
-	switch s.Protocol {
-	case config.Hysteria, config.Tuic, config.HysteriaV1, config.SSHProto, config.MieruProto, config.NaiveProto, config.Trust:
-		h.shared = true
-	}
-	if t := s.Transport; t != nil {
-		switch t.Type {
-		case "grpc", "http", "xhttp":
-			h.shared = true
-		}
+		tunnel:  len(p.used) == 1 && p.used[0].Protocol == config.WireGuardP,
+		shared:  slices.ContainsFunc(p.used, shared),
 	}
 	o, err := h.build() // dials nothing, but finds the mistakes
 	if err != nil {
@@ -193,6 +258,18 @@ func assemble(ctx context.Context, logger log.ContextLogger, tag, typ string, s 
 	}
 	h.cur = &instance{Outbound: o}
 	return h, nil
+}
+
+// shared: many connections of programs go in one to the server.
+func shared(s *config.Server) bool {
+	switch s.Protocol {
+	case config.Hysteria, config.Tuic, config.HysteriaV1, config.SSHProto, config.MieruProto, config.NaiveProto, config.Trust:
+		return true
+	}
+	if t := s.Transport; t != nil && slices.Contains([]string{"grpc", "http", "xhttp"}, t.Type) {
+		return true
+	}
+	return s.Multiplex != nil
 }
 
 func object(ctx context.Context, v any) (map[string]any, error) {
@@ -206,7 +283,7 @@ func object(ctx context.Context, v any) (map[string]any, error) {
 
 // read translates the options of an outbound and says which networks it carries. Anything the importer would only warn
 // about is an error here: the old engine knows what to do with it.
-func read(ctx context.Context, typ string, options any, dial option.DialerOptions) (*config.Server, []string, error) {
+func read(ctx context.Context, typ string, options any, dial option.DialerOptions) (*plan, []string, error) {
 	m, err := object(ctx, options)
 	if err != nil {
 		return nil, nil, err
@@ -242,27 +319,28 @@ func read(ctx context.Context, typ string, options any, dial option.DialerOption
 		return nil, nil, err
 	case len(r.Warnings) > 0:
 		return nil, nil, errors.New(strings.ReplaceAll(strings.Join(r.Warnings, "; "), "server.", ""))
-	case len(r.Groups) > 0:
-		return nil, nil, errors.New("a balancer of Xray stays on the old engine")
-	case len(r.Servers) != 1:
-		return nil, nil, fmt.Errorf("%d servers in one outbound", len(r.Servers))
+	case len(r.Servers) == 0:
+		return nil, nil, errors.New("there is no server in it")
 	}
-	s := &r.Servers[0]
-	if s.Via != "" {
-		return nil, nil, errors.New("a chain inside of one outbound stays on the old engine")
+	p := &plan{servers: r.Servers, groups: r.Groups, main: "server"} // the tag it was given above
+	if err := p.reach(); err != nil {
+		return nil, nil, err
 	}
-	if typ == "xray" && s.Protocol == config.VLESS && s.TLS == nil && (s.Encryption == "" || s.Encryption == "none") && !private(s.Address) {
-		return nil, nil, errors.New("VLESS without encryption: Xray lets it go only to private addresses") // and says so itself
+	for _, s := range p.used {
+		if typ == "xray" && s.Protocol == config.VLESS && s.TLS == nil && (s.Encryption == "" || s.Encryption == "none") && !private(s.Address) {
+			return nil, nil, errors.New("VLESS without encryption: Xray lets it go only to private addresses") // and says so itself
+		}
 	}
+	s := p.used[0]
 	if typ == "clash" { // mihomo carries UDP only if told to, except for these two
 		if p, _ := m["proxy"].(map[string]any); p["udp"] != true && !slices.Contains([]string{config.Hysteria, config.Tuic, config.HysteriaV1, config.SudokuProto}, s.Protocol) {
 			networks = []string{N.NetworkTCP}
 		}
 	}
-	if onlyTCP(s) {
+	if len(p.groups) == 0 && onlyTCP(s) || !slices.ContainsFunc(p.used, func(s *config.Server) bool { return !onlyTCP(s) }) {
 		networks = []string{N.NetworkTCP}
 	}
-	return s, networks, nil
+	return p, networks, nil
 }
 
 func onlyTCP(s *config.Server) bool {

@@ -42,8 +42,12 @@ func (r *Result) clash(n *node) (s config.Server, err error) {
 		r.warn("%s.ip-version is not supported and has no effect", n.path)
 	}
 	if m := n.sub("smux"); m != nil && m.yes("enabled") {
-		r.warn("%s: multiplexing is not in the new engine yet, connections will be separate", n.path)
-		m.skip("protocol", "max-connections", "min-streams", "max-streams", "padding", "statistic", "only-tcp", "brutal-opts")
+		s.Multiplex = &config.Multiplex{Protocol: m.text("protocol"), MaxConnections: m.whole("max-connections"), MinStreams: m.whole("min-streams"),
+			MaxStreams: m.whole("max-streams"), Padding: m.yes("padding"), OnlyTCP: m.yes("only-tcp")}
+		m.skip("statistic")
+		if err = brutal(m.sub("brutal-opts")); err != nil {
+			return
+		}
 	}
 	t := &config.TLS{ServerName: n.text("servername", "sni", "peer"), ALPN: n.list("alpn"), Fingerprint: n.text("client-fingerprint"), Insecure: n.yes("skip-cert-verify")}
 	if n.yes("disable-sni") {
@@ -177,6 +181,15 @@ func clashTransport(n *node) (*config.Transport, error) {
 			t.Host, t.Headers = h, more
 		}
 		t.EarlyData, t.EarlyDataHeader = c.whole("max-early-data"), c.text("early-data-header-name")
+	case "http":
+		c := n.sub("http-opts")
+		t.Type, t.Header = "http-header", &stream.HTTPHeader{Method: c.text("method"), Paths: c.list("path"), Headers: lists(c.sub("headers"))}
+		if t.Header.Headers == nil {
+			t.Header.Headers = map[string][]string{}
+		}
+		if len(t.Header.Headers["Host"]) == 0 {
+			t.Header.Headers["Host"] = []string{first(n.text("servername", "sni"), n.text("server"))}
+		}
 	case "grpc":
 		c := n.sub("grpc-opts")
 		t.Type, t.ServiceName = "grpc", c.text("grpc-service-name")

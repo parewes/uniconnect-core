@@ -19,8 +19,12 @@ var UoTTarget = uni.Target{Host: "sp.v2.udp-over-tcp.arpa"}
 
 type uot struct {
 	net.Conn
-	mu sync.Mutex
+	kind wire.Kind
+	mu   sync.Mutex
 }
+
+// NewAddressed is for connections that carry packets as address, length, data.
+func NewAddressed(c net.Conn, k wire.Kind) uni.PacketConn { return &uot{Conn: c, kind: k} }
 
 // NewUoT turns a connection to UoTTarget into a packet socket.
 func NewUoT(c net.Conn, first uni.Target) (uni.PacketConn, error) {
@@ -29,14 +33,14 @@ func NewUoT(c net.Conn, first uni.Target) (uni.PacketConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &uot{Conn: wire.NewHeadConn(c, head, nil)}, nil
+	return NewAddressed(wire.NewHeadConn(c, head, nil), wire.UoT), nil
 }
 
 func (c *uot) WriteTo(p []byte, to uni.Target) (int, error) {
 	if len(p) > 0xffff {
 		return 0, errors.New("udp: packet is too big")
 	}
-	b, err := wire.AppendHostPort(make([]byte, 0, len(p)+280), wire.UoT, to)
+	b, err := wire.AppendHostPort(make([]byte, 0, len(p)+280), c.kind, to)
 	if err != nil {
 		return 0, err
 	}
@@ -50,7 +54,7 @@ func (c *uot) WriteTo(p []byte, to uni.Target) (int, error) {
 }
 
 func (c *uot) ReadFrom(p []byte) (int, uni.Target, error) {
-	from, err := wire.ReadHostPort(c.Conn, wire.UoT)
+	from, err := wire.ReadHostPort(c.Conn, c.kind)
 	if err != nil {
 		return 0, from, err
 	}

@@ -19,7 +19,7 @@ import (
 
 // Config describes the way to one server.
 type Config struct {
-	Type    string // "" or "raw", "ws", "httpupgrade", "grpc", "http", "xhttp", "mkcp", "obfs-http", "obfs-tls", "shadowtls", "restls"
+	Type    string // "" or "raw", "ws", "httpupgrade", "grpc", "http", "xhttp", "mkcp", "http-header", "obfs-http", "obfs-tls", "shadowtls", "restls"
 	Path    string // for ws a "?ed=2048" at the end turns early data on, as in links and subscriptions
 	Host    string
 	Headers map[string]string
@@ -35,6 +35,8 @@ type Config struct {
 
 	XHTTP *XHTTP
 	KCP   KCP // mkcp
+	// http-header: what goes before the data.
+	Header HTTPHeader
 
 	// ws, httpupgrade: the plugins of Shadowsocks put one stream of a multiplexer inside: "v2ray" (v2ray-plugin) or "gost"
 	// (gost-plugin). The latter also works without them, for the relay of gost: there
@@ -111,6 +113,11 @@ func New(cfg Config, via uni.Dialer, server uni.Target) (*Stream, error) {
 			return nil, err
 		}
 		s.dial = s.over(r)
+	case "http-header":
+		if err := s.cfg.Header.check(); err != nil {
+			return nil, err
+		}
+		s.dial = s.httpHeader
 	case "mkcp", "kcp":
 		if cfg.TLS != nil && cfg.TLS.Reality != nil {
 			return nil, errors.New("REALITY does not work over mKCP")

@@ -329,7 +329,7 @@ func TestE2EProtocols(t *testing.T)           { e2eProtocols(t, false) }
 func TestE2EProtocolsOldEngines(t *testing.T) { e2eProtocols(t, true) }
 
 // oldOnly are the cases the engine of our own cannot take yet.
-var oldOnly = map[string]bool{"singbox/wireguard": true, "singbox/openvpn": true, "singbox/naive": featureNaive, "xray/vless-balancer": true, "clash/openvpn": true}
+var oldOnly = map[string]bool{"singbox/wireguard": true, "singbox/openvpn": true, "singbox/naive": featureNaive, "clash/openvpn": true}
 
 func e2eProtocols(t *testing.T, oldEngines bool) {
 	if testing.Short() {

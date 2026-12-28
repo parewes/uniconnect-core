@@ -17,6 +17,7 @@ import (
 
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/dns"
+	"github.com/parewes/uniconnect-core/v2/uni/group"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/anytls"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/hysteria2"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/proxy"
@@ -49,6 +50,7 @@ type Server struct {
 	PlainUDP   bool   `json:"plain_udp,omitempty"`    // vless, vmess: for servers without XUDP
 	UDPOverTCP bool   `json:"udp_over_tcp,omitempty"` // shadowsocks, naive: version 2 of sing-box
 
+	Multiplex *Multiplex `json:"multiplex,omitempty"`
 	TLS       *TLS       `json:"tls,omitempty"`
 	Transport *Transport `json:"transport,omitempty"`
 
@@ -94,6 +96,24 @@ const (
 	Pipe = "pipe"
 )
 
+// Multiplex carries many connections in a few.
+type Multiplex struct {
+	// Protocol: h2mux (default), smux and yamux for servers of sing-box; cool for VLESS on servers of Xray.
+	Protocol       string `json:"protocol,omitempty"`
+	MaxConnections int    `json:"max_connections,omitempty"`
+	MinStreams     int    `json:"min_streams,omitempty"`
+	MaxStreams     int    `json:"max_streams,omitempty"`
+	Padding        bool   `json:"padding,omitempty"`
+	OnlyTCP        bool   `json:"only_tcp,omitempty"`
+	// These are for cool.
+	Concurrency    int    `json:"concurrency,omitempty"`
+	UDPConcurrency int    `json:"udp_concurrency,omitempty"`
+	UDP443         string `json:"udp443,omitempty"` // reject (default), allow, skip
+}
+
+// Cool is the protocol of Xray.
+const Cool = "cool"
+
 type TLS struct {
 	ServerName  string   `json:"sni,omitempty"`
 	ALPN        []string `json:"alpn,omitempty"`
@@ -119,17 +139,18 @@ type Reality struct {
 }
 
 type Transport struct {
-	Type            string            `json:"type"` // ws | httpupgrade | grpc | http | xhttp | mkcp | obfs-http | obfs-tls | shadowtls | restls
-	Path            string            `json:"path,omitempty"`
-	Host            string            `json:"host,omitempty"`
-	Headers         map[string]string `json:"headers,omitempty"`
-	EarlyData       int               `json:"early_data,omitempty"`
-	EarlyDataHeader string            `json:"early_data_header,omitempty"`
-	ServiceName     string            `json:"service_name,omitempty"`
-	MultiMode       bool              `json:"multi_mode,omitempty"`
-	XHTTP           *stream.XHTTP     `json:"xhttp,omitempty"`
-	KCP             *stream.KCP       `json:"kcp,omitempty"`      // mkcp
-	Download        *Download         `json:"download,omitempty"` // xhttp: another way for the downlink
+	Type            string             `json:"type"` // ws | httpupgrade | grpc | http | xhttp | mkcp | http-header | obfs-http | obfs-tls | shadowtls | restls
+	Path            string             `json:"path,omitempty"`
+	Host            string             `json:"host,omitempty"`
+	Headers         map[string]string  `json:"headers,omitempty"`
+	EarlyData       int                `json:"early_data,omitempty"`
+	EarlyDataHeader string             `json:"early_data_header,omitempty"`
+	ServiceName     string             `json:"service_name,omitempty"`
+	MultiMode       bool               `json:"multi_mode,omitempty"`
+	XHTTP           *stream.XHTTP      `json:"xhttp,omitempty"`
+	KCP             *stream.KCP        `json:"kcp,omitempty"`      // mkcp
+	Header          *stream.HTTPHeader `json:"header,omitempty"`   // http-header
+	Download        *Download          `json:"download,omitempty"` // xhttp: another way for the downlink
 
 	Mux      string `json:"mux,omitempty"`      // ws: v2ray | gost, for the plugins of Shadowsocks
 	Password string `json:"password,omitempty"` // shadowtls, restls
@@ -255,6 +276,10 @@ type Group struct {
 	Default  string   `json:"default,omitempty"`
 	URL      string   `json:"url,omitempty"`
 	Interval string   `json:"interval,omitempty"`
+
+	// How a balancer of Xray measures and picks. Only the importer knows these.
+	Probe *group.Probe `json:"-"`
+	Load  group.Load   `json:"-"`
 }
 
 // Env is what the servers need from the program around them.
@@ -351,6 +376,9 @@ func streamOf(t *TLS, tr *Transport) (s stream.Config, err error) {
 	if tr.KCP != nil {
 		s.KCP = *tr.KCP
 	}
+	if tr.Header != nil {
+		s.Header = *tr.Header
+	}
 	if d := tr.Download; d != nil {
 		if s.XHTTP == nil {
 			s.XHTTP = &stream.XHTTP{}
@@ -369,6 +397,30 @@ func streamOf(t *TLS, tr *Transport) (s stream.Config, err error) {
 
 // Build makes an outbound. Nothing is dialed; a mistake in the config is an error here, not on the first connection.
 func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
+	o, err := s.build(via, env)
+	m := s.Multiplex
+	if err != nil || m == nil || m.Protocol == Cool {
+		return o, err
+	}
+	switch s.Protocol {
+	case VLESS, VMess, Trojan, Shadowsocks:
+		if s.UDPOverTCP {
+			err = errors.New("multiplexing and UDP over TCP exclude each other")
+			break
+		}
+		var x uni.Outbound
+		if x, err = stream.NewMultiplex(stream.Multiplex{Protocol: m.Protocol, MaxConnections: m.MaxConnections, MinStreams: m.MinStreams, MaxStreams: m.MaxStreams,
+			Padding: m.Padding, OnlyTCP: m.OnlyTCP}, o); err == nil {
+			return x, nil
+		}
+	default:
+		err = fmt.Errorf("%s with multiplexing is not in the new engine yet", s.Protocol)
+	}
+	_ = o.Close()
+	return nil, err
+}
+
+func (s *Server) build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	if len(s.Unblock) > 0 {
 		return nil, errors.New("unblock is not moved to the new engine yet")
 	}
@@ -394,7 +446,11 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 	}
 	switch s.Protocol {
 	case VLESS:
-		return vless.New(vless.Config{Server: to, ID: s.UUID, Flow: s.Flow, Encryption: s.Encryption, PlainUDP: s.PlainUDP, Stream: st}, via)
+		c := vless.Config{Server: to, ID: s.UUID, Flow: s.Flow, Encryption: s.Encryption, PlainUDP: s.PlainUDP, Stream: st}
+		if m := s.Multiplex; m != nil && m.Protocol == Cool {
+			c.Multiplex = stream.MultiplexCool{Concurrency: m.Concurrency, UDPConcurrency: m.UDPConcurrency, UDP443: m.UDP443}
+		}
+		return vless.New(c, via)
 	case VMess:
 		return vmess.New(vmess.Config{Server: to, ID: s.UUID, Security: s.Security, PlainUDP: s.PlainUDP, Stream: st}, via)
 	case Trojan:
@@ -457,23 +513,37 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 type Set struct {
 	env     Env
 	servers map[string]*Server
+	groups  map[string]*Group
+	first   string // server
 
 	mu     sync.Mutex
 	built  map[string]uni.Outbound
 	closed bool
 }
 
-func NewSet(servers []Server, env Env) (*Set, error) {
+func NewSet(servers []Server, env Env) (*Set, error) { return NewSetWithGroups(servers, nil, env) }
+
+// NewSetWithGroups: a group is asked for like a server. Types: random, round-robin, urltest and least-load.
+func NewSetWithGroups(servers []Server, groups []Group, env Env) (*Set, error) {
 	if env.Direct == nil {
 		env.Direct = &uni.Direct{}
 	}
-	s := &Set{env: env, servers: map[string]*Server{}, built: map[string]uni.Outbound{}}
+	s := &Set{env: env, servers: map[string]*Server{}, groups: map[string]*Group{}, built: map[string]uni.Outbound{}}
 	for i := range servers {
 		id := servers[i].ID
 		if id == "" || s.servers[id] != nil {
 			return nil, fmt.Errorf("server %d: empty or repeated id %q", i, id)
 		}
-		s.servers[id] = &servers[i]
+		if s.servers[id] = &servers[i]; i == 0 {
+			s.first = id
+		}
+	}
+	for i := range groups {
+		id := groups[i].ID
+		if id == "" || s.servers[id] != nil || s.groups[id] != nil {
+			return nil, fmt.Errorf("group %d: empty or repeated id %q", i, id)
+		}
+		s.groups[id] = &groups[i]
 	}
 	return s, nil
 }
@@ -496,6 +566,14 @@ func (s *Set) get(id string, path []string) (uni.Outbound, error) {
 			return nil, fmt.Errorf("servers go through each other in a circle: %s", strings.Join(append(path, id), " → "))
 		}
 	}
+	if g := s.groups[id]; g != nil {
+		o, err := s.group(g, append(path, id))
+		if err != nil {
+			return nil, err
+		}
+		s.built[id] = o
+		return o, nil
+	}
 	server := s.servers[id]
 	if server == nil {
 		return nil, fmt.Errorf("no server %q", id)
@@ -514,6 +592,50 @@ func (s *Set) get(id string, path []string) (uni.Outbound, error) {
 	}
 	s.built[id] = o
 	return o, nil
+}
+
+func (s *Set) group(g *Group, path []string) (uni.Outbound, error) {
+	c := group.Config{Probe: g.Probe, Load: g.Load}
+	switch g.Type {
+	case "random", "":
+		c.Strategy = group.Random
+	case "round-robin":
+		c.Strategy = group.RoundRobin
+	case "urltest":
+		c.Strategy = group.LeastPing
+	case "least-load":
+		c.Strategy = group.LeastLoad
+	default:
+		return nil, fmt.Errorf("%s: a group of the type %s is not for the engine", g.ID, g.Type)
+	}
+	if (c.Strategy == group.LeastPing || c.Strategy == group.LeastLoad) && c.Probe == nil {
+		return nil, fmt.Errorf("%s: nobody measures the servers of the group", g.ID)
+	}
+	for _, id := range g.Members {
+		o, err := s.get(id, path)
+		if err != nil {
+			return nil, err
+		}
+		c.Members = append(c.Members, group.Member{Tag: id, Outbound: o})
+	}
+	if len(c.Members) == 0 {
+		return nil, fmt.Errorf("%s: the group is empty", g.ID)
+	}
+	var err error
+	if g.Default != "" {
+		if c.Fallback, err = s.get(g.Default, path); err != nil {
+			return nil, err
+		}
+	}
+	if c.First, err = s.get(s.first, path); err != nil {
+		c.First = c.Members[0].Outbound
+	}
+	if c.Probe != nil && c.Probe.Direct == nil {
+		p := *c.Probe
+		p.Direct = s.env.Direct
+		c.Probe = &p
+	}
+	return group.New(c), nil
 }
 
 func (s *Set) Close() error {

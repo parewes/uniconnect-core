@@ -5,8 +5,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/parewes/uniconnect-core/v2/uni/config"
+	"github.com/parewes/uniconnect-core/v2/uni/group"
 	"github.com/parewes/uniconnect-core/v2/uni/stream"
 )
 
@@ -143,11 +145,15 @@ func TestXray(t *testing.T) {
 	if s := find(t, r, "sub/hop"); s.Username != "u" || s.Password != "w" {
 		t.Errorf("hop: %+v", s)
 	}
-	want := config.Group{ID: "sub", Type: "urltest", Members: []string{"sub/p-1", "sub/p-2"}, Default: "sub/p-2", URL: "http://u", Interval: "1m"}
+	want := config.Group{ID: "sub", Type: "urltest", Members: []string{"sub/p-1", "sub/p-2"}, Default: "sub/p-2", URL: "http://u", Interval: "1m",
+		Probe: &group.Probe{URL: "http://u", Interval: time.Minute}}
 	if len(r.Groups) != 1 || !reflect.DeepEqual(r.Groups[0], want) {
 		t.Errorf("groups: %+v", r.Groups)
 	}
-	if !warned(r, "sub/p-3") || !warned(r, "multiplexing") {
+	if s := find(t, r, "sub/p-2"); s.Multiplex == nil || s.Multiplex.Protocol != config.Cool || s.Multiplex.Concurrency != 8 {
+		t.Errorf("p-2: %+v", s.Multiplex)
+	}
+	if !warned(r, "sub/p-3") {
 		t.Errorf("warnings: %q", r.Warnings)
 	}
 }

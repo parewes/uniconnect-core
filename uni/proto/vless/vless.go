@@ -32,6 +32,7 @@ type Config struct {
 	Encryption string // "", "none" or "mlkem768x25519plus.…"
 	PlainUDP   bool   // one peer per connection instead of XUDP: for old servers
 	Stream     stream.Config
+	Multiplex  stream.MultiplexCool
 }
 
 type client struct {
@@ -40,6 +41,7 @@ type client struct {
 	plain  bool
 	stream *stream.Stream
 	crypt  *encryption // nil: there is none
+	pools  *stream.CoolPools
 }
 
 // New checks the config; via is how the server is reached.
@@ -68,6 +70,9 @@ func New(c Config, via uni.Dialer) (uni.Outbound, error) {
 		v.flow = flowVision
 	default:
 		return nil, fmt.Errorf("vless: unknown flow %q", c.Flow)
+	}
+	if v.pools, err = c.Multiplex.Pools(func(ctx context.Context) (net.Conn, error) { return v.open(ctx, commandMux, uni.Target{}) }); err != nil {
+		return nil, fmt.Errorf("vless: %w", err)
 	}
 	return v, nil
 }
@@ -133,10 +138,19 @@ func (v *client) open(ctx context.Context, command byte, to uni.Target) (net.Con
 }
 
 func (v *client) DialTCP(ctx context.Context, to uni.Target) (net.Conn, error) {
+	if p := v.pools.TCP(); p != nil {
+		return p.DialTCP(ctx, to)
+	}
 	return v.open(ctx, commandTCP, to)
 }
 
 func (v *client) ListenUDP(ctx context.Context, first uni.Target) (uni.PacketConn, error) {
+	if p, err := v.pools.UDP(first); p != nil || err != nil {
+		if err != nil {
+			return nil, fmt.Errorf("vless: %w", err)
+		}
+		return p.ListenUDP(ctx, first)
+	}
 	if v.plain && v.flow == "" {
 		c, err := v.open(ctx, commandUDP, first)
 		if err != nil {
@@ -152,6 +166,7 @@ func (v *client) ListenUDP(ctx context.Context, first uni.Target) (uni.PacketCon
 }
 
 func (v *client) Close() error {
+	v.pools.Close()
 	v.stream.Close()
 	return nil
 }
