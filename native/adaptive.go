@@ -337,7 +337,7 @@ func (g *guard) match(f adaptive.Flow) string {
 	}
 	// who has opened it: our own connections to servers may carry the name of any site
 	path, _ := g.c.programOf(f.Network, f.From, f.To)
-	if findsPrograms && path == "" || ourselves(path) {
+	if alwaysFinds && path == "" || ourselves(path) {
 		return ""
 	}
 	c.Path = path

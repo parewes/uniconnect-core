@@ -304,3 +304,29 @@ func BenchmarkDecide(b *testing.B) {
 		table.Decide(Conn{Domain: "a.long.unknown.name.example.com", IP: netip.AddrFrom4([4]byte{198, 51, 100, 7}), Port: 443, Path: chrome})
 	}
 }
+
+// A computer behind a router has its own way, and a rule about a site is still more important.
+func TestSource(t *testing.T) {
+	table, _, err := New(Config{Default: "a", Rules: []Rule{
+		{Name: "tv", Source: List{"192.168.1.50", "fd00::50"}, Route: "b"},
+		{Name: "guests", Source: List{"192.168.9.0/24"}, Route: Block},
+		{Name: "bank", Domain: List{"bank.example"}, Route: Direct},
+	}}, nil, nil, func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct{ from, domain, route string }{
+		{"192.168.1.50", "x.example", "b"}, {"::ffff:192.168.1.50", "x.example", "b"}, {"fd00::50", "x.example", "b"}, {"192.168.1.51", "x.example", "a"},
+		{"192.168.9.7", "x.example", Block}, {"192.168.1.50", "www.bank.example", Direct},
+	} {
+		if d := table.Decide(Conn{Network: "tcp", Domain: x.domain, Port: 443, Source: netip.MustParseAddr(x.from)}); d.Route != x.route {
+			t.Errorf("%+v: %+v", x, d)
+		}
+	}
+	if d := table.Decide(Conn{Network: "tcp", Domain: "x.example", Port: 443}); d.Route != "a" {
+		t.Errorf("nobody knows who it is: %+v", d)
+	}
+	if _, _, err := New(Config{Default: "a", Rules: []Rule{{Source: List{"tv"}, Route: "a"}}}, nil, nil, func(string) bool { return true }); err == nil {
+		t.Error("a bad source is taken")
+	}
+}

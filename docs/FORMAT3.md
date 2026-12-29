@@ -81,7 +81,8 @@ uniconnect-core explain -c config.json --domain claude.ai --app "C:\Program File
 | `geoip:private` | локальная сеть |
 
 Условия одного правила должны совпасть все, внутри условия хватает одного значения. `domain` и `ip` — одно условие.
-Все условия: `domain`, `ip`, `app`, `path`, `service`, `port`, `network`, `protocol`, `inbound`.
+Все условия: `domain`, `ip`, `app`, `path`, `service`, `port`, `network`, `protocol`, `inbound`, `source` (адрес или подсеть компьютера за
+роутером: `"source": "192.168.1.50"`).
 
 `route` — имя сервера или группы, `direct` или `block`.
 

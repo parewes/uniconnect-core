@@ -128,6 +128,8 @@ func (c *Core) build(f *format, old *state) (*state, error) {
 		}
 		if len(r.App)+len(r.Path) > 0 && !findsPrograms {
 			f.warnings = append(f.warnings, fmt.Sprintf("rule %d names programs: this system does not say whose a connection is, so it never matches", i+1))
+		} else if len(r.App)+len(r.Path) > 0 && !alwaysFinds && f.tun != nil {
+			f.warnings = append(f.warnings, fmt.Sprintf("rule %d names programs: only those of this machine are seen, not of other computers behind it", i+1))
 		}
 	}
 	if s.adaptive, err = newSelection(f, catalog, sets); err != nil {

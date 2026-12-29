@@ -121,6 +121,7 @@ func (p *tablePolicy) roots() []string {
 
 func (p *tablePolicy) decide(ctx context.Context, s *state, x *asked) verdict {
 	x.look(nil)
+	x.Source = x.from.Addr()
 	if p.table.NeedsApps() {
 		x.program()
 	}
@@ -138,7 +139,7 @@ func (p *tablePolicy) answer(ctx context.Context, s *state, q *mdns.Msg, x *aske
 	if p.table.NeedsApps() {
 		x.program()
 	}
-	d := p.table.Decide(route.Conn{Domain: x.Domain, Path: x.Path, Inbound: x.Inbound})
+	d := p.table.Decide(route.Conn{Domain: x.Domain, Path: x.Path, Inbound: x.Inbound, Source: x.from.Addr()})
 	profile, via := s.resolver.Plan(x.Domain, d)
 	r, err := s.resolver.Exchange(ctx, q, d)
 	if via != "" {
@@ -154,7 +155,7 @@ func (p *tablePolicy) addresses(ctx context.Context, s *state, name string, d ro
 func (p *tablePolicy) explain(s *state, c route.Conn) Explanation {
 	x := Explanation{Decision: p.table.Explain(c)}
 	if c.Domain != "" {
-		x.DNSProfile, x.DNSRoute = s.resolver.Plan(c.Domain, p.table.Decide(route.Conn{Domain: c.Domain, Path: c.Path, Inbound: c.Inbound}))
+		x.DNSProfile, x.DNSRoute = s.resolver.Plan(c.Domain, p.table.Decide(route.Conn{Domain: c.Domain, Path: c.Path, Inbound: c.Inbound, Source: c.Source}))
 	}
 	return x
 }

@@ -11,7 +11,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const findsPrograms = true
+const (
+	findsPrograms = true
+	alwaysFinds   = true // every connection here is of a program of this computer
+)
 
 var (
 	iphlpapi    = windows.NewLazySystemDLL("iphlpapi.dll")

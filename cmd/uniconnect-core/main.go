@@ -42,7 +42,7 @@ const usage = `UniConnect Core
   uniconnect-core import -c REQUESTS [--all]     [{"id": "a", "text": "vless://…", "many": false}] -> servers, JSON
   uniconnect-core engines -c CONFIG              the servers of a config, and why some cannot be used
   uniconnect-core services                       the services that rules can name
-  uniconnect-core explain -c CONFIG [--domain NAME] [--ip ADDRESS] [--port N] [--network tcp|udp] [--protocol tls] [--app PATH]
+  uniconnect-core explain -c CONFIG [--domain NAME] [--ip ADDRESS] [--port N] [--network tcp|udp] [--protocol tls] [--app PATH] [--source ADDRESS]
   uniconnect-core measure -c CONFIG --tags a,b [--url URL] [--count N] [--timeout 8s]
   uniconnect-core probe -c CONFIG --tags a,b --url URL [--big URL] [--timeout 8s] [--parallel 3]
   uniconnect-core adapt -c CONFIG [-D DIR]       looks for a way for every service of "adaptive"; needs an administrator`
@@ -50,7 +50,7 @@ const usage = `UniConnect Core
 type arguments struct {
 	config, dir, tags, url, big   string
 	domain, ip, network, protocol string
-	app                           string
+	app, source                   string
 	port                          uint
 	memory                        native.MemoryOptions
 	stdinStop, all                bool
@@ -86,6 +86,7 @@ func arguments_(list []string) (a arguments) {
 	f.StringVar(&a.network, "network", "tcp", "")
 	f.StringVar(&a.protocol, "protocol", "", "")
 	f.StringVar(&a.app, "app", "", "")
+	f.StringVar(&a.source, "source", "", "")
 	_ = f.Parse(list) // ends the program by itself
 	if *old {
 		fail(errors.New("there are no other engines in this core"))
@@ -176,6 +177,11 @@ func main() {
 		asked := route.Conn{Domain: a.domain, Network: a.network, Port: uint16(a.port), Protocol: a.protocol, Path: a.app}
 		if a.ip != "" {
 			if asked.IP, err = netip.ParseAddr(a.ip); err != nil {
+				fail(err)
+			}
+		}
+		if a.source != "" {
+			if asked.Source, err = netip.ParseAddr(a.source); err != nil {
 				fail(err)
 			}
 		}

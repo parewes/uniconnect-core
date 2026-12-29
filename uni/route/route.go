@@ -6,7 +6,7 @@
 //  2. a rule about a certain domain or address;
 //  3. a rule about a program;
 //  4. a service (Claude, Steam, …): its sites, addresses and programs together;
-//  5. a general rule (ports, protocols);
+//  5. a general rule (ports, protocols, computers behind a router);
 //  6. the default.
 //
 // On one level the more exact one wins: a full name over a domain, a long domain over a short one, a long prefix over a
@@ -55,6 +55,7 @@ type Rule struct {
 	Network  List   `json:"network,omitempty"`  // tcp, udp
 	Protocol List   `json:"protocol,omitempty"` // what is inside: tls, http, quic, bittorrent, …
 	Inbound  List   `json:"inbound,omitempty"`
+	Source   List   `json:"source,omitempty"` // who has opened it: addresses and prefixes of the computers behind a router
 	Route    string `json:"route"`
 	DNS      string `json:"dns,omitempty"`
 	Priority int    `json:"priority,omitempty"`
@@ -77,6 +78,7 @@ type Conn struct {
 	IP       netip.Addr
 	Port     uint16
 	Path     string       // of the program
+	Source   netip.Addr   // of the computer that has opened it
 	Resolved []netip.Addr // addresses of Domain, if they had to be found
 }
 
@@ -139,6 +141,7 @@ type rule struct {
 	apps     apps
 	services []*service
 	ports    [][2]uint16
+	source   []netip.Prefix
 	order    int
 }
 
@@ -247,7 +250,19 @@ func New(cfg Config, catalog Catalog, sets Sets, known func(route string) bool) 
 				return nil, nil, fmt.Errorf("%s: the network is tcp or udp, not %q", x.name, n)
 			}
 		}
-		if len(r.Domain)+len(r.IP)+len(r.App)+len(r.Path)+len(r.Service)+len(r.Port)+len(r.Network)+len(r.Protocol)+len(r.Inbound) == 0 {
+		for _, s := range r.Source {
+			p, err := netip.ParsePrefix(s)
+			if err != nil {
+				a, err := netip.ParseAddr(s)
+				if err != nil {
+					return nil, nil, fmt.Errorf("%s: source is an address or a prefix, not %q", x.name, s)
+				}
+				a = a.Unmap()
+				p = netip.PrefixFrom(a, a.BitLen())
+			}
+			x.source = append(x.source, p.Masked())
+		}
+		if len(r.Domain)+len(r.IP)+len(r.App)+len(r.Path)+len(r.Service)+len(r.Port)+len(r.Network)+len(r.Protocol)+len(r.Inbound)+len(r.Source) == 0 {
 			return nil, nil, fmt.Errorf("%s has no conditions: use \"default\" for everything else", x.name)
 		}
 		t.rules = append(t.rules, x)
@@ -385,6 +400,13 @@ func (r *rule) match(c *Conn) (d Decision, ok bool) {
 		x.conditions++
 		by = append(by, "inbound "+c.Inbound)
 	}
+	if len(r.source) > 0 {
+		if !slices.ContainsFunc(r.source, func(p netip.Prefix) bool { return p.Contains(c.Source) }) {
+			return
+		}
+		x.conditions++
+		by = append(by, "from "+c.Source.String())
+	}
 	dns := r.DNS
 	// from the least to the most important: the last one says how exact the rule is
 	if len(r.Service) > 0 {
@@ -465,6 +487,7 @@ func (t *Table) normal(c Conn) Conn {
 	if c.IP.IsValid() {
 		c.IP = c.IP.Unmap()
 	}
+	c.Source = c.Source.Unmap()
 	return c
 }
 

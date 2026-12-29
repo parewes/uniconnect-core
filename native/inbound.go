@@ -489,9 +489,11 @@ func (p *proxyServer) forward(c *Core, conn *buffered, req *http.Request, from n
 			break
 		}
 	}
+	// The next request may begin when the whole body of this one has been read. The program has been told that the connection
+	// stays, so it is not closed at once: the end of the body may be a moment later than the answer.
 	select {
-	case err = <-sent: // the whole body of the request has been read: the next one may begin
-	default:
+	case err = <-sent:
+	case <-time.After(time.Second):
 		return false, nil
 	}
 	return keep && err == nil, err
