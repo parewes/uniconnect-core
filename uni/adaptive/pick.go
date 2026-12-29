@@ -18,7 +18,7 @@ import (
 // Service is what is to be got through.
 type Service struct {
 	ID     string
-	Probes []string // links that have to open: all of them, one alone says little
+	Probes []string // links that have to open: all of them, one alone says little; none: nothing can be checked, see blind
 	Quic   bool     // the sites are also there over QUIC
 	Voice  bool     // calls
 }
@@ -113,6 +113,7 @@ type picked struct {
 	misses   int
 	notUntil time.Time
 	running  bool
+	failing  bool // the search has begun because connections fail
 }
 
 func NewPicker(e *Engine, env Env, store *Store, list []Service, limits Limits) *Picker {
@@ -217,7 +218,7 @@ func (p *Picker) Report(service string, ok bool) {
 	s.failed++
 	start := s.failed >= p.limits.Failures && !s.running && now.After(s.notUntil)
 	if start {
-		s.failed = 0
+		s.failed, s.failing = 0, true
 	}
 	p.mu.Unlock()
 	if start {
@@ -269,6 +270,8 @@ func (p *Picker) search(ctx context.Context, s *picked, asked bool) (Status, err
 		return p.status(s), errBusy
 	}
 	s.running = true
+	failing := s.failing
+	s.failing = false
 	p.mu.Unlock()
 	p.one.Lock()
 	defer p.one.Unlock()
@@ -282,7 +285,12 @@ func (p *Picker) search(ctx context.Context, s *picked, asked bool) (Status, err
 	network := p.env.Network()
 	good, offline := true, false
 	for _, part := range s.parts() {
-		r := p.part(ctx, network, &s.Service, part, asked)
+		var r Result
+		if len(s.Probes) == 0 && part != Voice {
+			r = p.blind(network, &s.Service, part, asked || failing)
+		} else {
+			r = p.part(ctx, network, &s.Service, part, asked)
+		}
 		if p.ctx.Err() != nil {
 			return p.status(s), p.ctx.Err()
 		}
@@ -468,6 +476,33 @@ func (p *Picker) part(ctx context.Context, network string, s *Service, part stri
 	}
 	r.State, r.Open = StateNothing, r.Before
 	return r
+}
+
+// blind chooses for a service that has no links to check, a game for example: what has helped other services most, and the next
+// one if its connections fail or the owner asks for another.
+func (p *Picker) blind(network string, s *Service, part string, next bool) Result {
+	var order []*Strategy
+	for _, how := range p.strategies(part) {
+		if !how.Refuse {
+			order = append(order, how)
+		}
+	}
+	if len(order) == 0 {
+		p.engine.Set(s.ID, part, nil)
+		return Result{State: StateNothing}
+	}
+	slices.SortStableFunc(order, func(a, b *Strategy) int { return p.store.wins(b.ID) - p.store.wins(a.ID) })
+	id, known := p.store.get(network, s.ID, part)
+	at := slices.IndexFunc(order, func(how *Strategy) bool { return how.ID == id })
+	if known = known && at >= 0; !known {
+		at = 0
+	} else if next {
+		at = (at + 1) % len(order)
+	}
+	how := order[at]
+	p.engine.Set(s.ID, part, how)
+	p.store.put(network, s.ID, part, how.ID)
+	return Result{State: StateSet, Strategy: how.ID, Name: how.Name, Known: known && !next}
 }
 
 var errUnfit = errors.New("adaptive: the strategy does not suit this machine")

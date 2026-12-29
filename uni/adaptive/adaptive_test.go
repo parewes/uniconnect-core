@@ -851,3 +851,33 @@ func TestProber(t *testing.T) {
 		t.Error("a wrong certificate is not a success")
 	}
 }
+
+// A game has no links to check: it gets what has helped others, and the next one when its connections fail.
+func TestBlind(t *testing.T) {
+	w := &world{opens: func(_, _, _, s string) bool { return s == "overlap" }}
+	game := Service{ID: "game"}
+	p := search(t, w, filepath.Join(t.TempDir(), "a.json"), game)
+	p.store.win("overlap")
+	first := pick(t, p, "game")[Web]
+	if first.State != StateSet || first.Strategy == "" || first.Attempts != 0 {
+		t.Fatalf("%+v", first)
+	}
+	now := func() string {
+		if how := w.e.Strategy("game", Web); how != nil {
+			return how.ID
+		}
+		return ""
+	}
+	before := now()
+	for range defaults.Failures {
+		p.Report("game", false)
+	}
+	for end := time.Now().Add(5 * time.Second); now() == before; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%s stays although nothing opens", before)
+		}
+	}
+	if how := w.e.Strategy("game", Web); how.Refuse {
+		t.Errorf("%+v", how)
+	}
+}

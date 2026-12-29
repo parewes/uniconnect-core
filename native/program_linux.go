@@ -132,3 +132,6 @@ func (c *Core) programOf(network string, from, _ netip.AddrPort) (string, uint32
 	path, _ := os.Readlink("/proc/" + strconv.Itoa(int(found)) + "/exe")
 	return strings.TrimSuffix(path, " (deleted)"), found
 }
+
+// longPath: only Windows has two names for a file.
+func longPath(p string) string { return p }

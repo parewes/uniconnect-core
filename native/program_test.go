@@ -16,6 +16,7 @@ func TestWhoseConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	own = longPath(own)
 	c := &Core{}
 	for _, address := range []string{"127.0.0.1:0", "[::1]:0"} {
 		l, err := net.Listen("tcp", address)

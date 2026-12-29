@@ -109,7 +109,7 @@ func newSelection(f *format, catalog route.Catalog, sets route.Sets) (*selection
 		x.ID = id
 		if links := s.options.Probes[id]; len(links) > 0 {
 			x.Probes = links
-		} else if !known {
+		} else if !known && len(one.Match)+len(one.Apps) == 0 { // with sites or programs of its own nothing is checked, see Picker.blind
 			return nil, fail(`"probes" are needed: links that have to open`)
 		}
 		for _, link := range x.Probes {
@@ -349,7 +349,7 @@ var ownPath = sync.OnceValue(func() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Clean(own)
+	return filepath.Clean(longPath(own)) // as programOf says it
 })
 
 func ourselves(path string) bool {
