@@ -228,6 +228,9 @@ func (w *cable) Close() error  { w.once.Do(func() { close(w.done) }); return nil
 func client(t *testing.T) (*stack.Stack, *cable) {
 	w := &cable{toCore: make(chan []byte, 512), other: channel.New(512, 1500, ""), done: make(chan struct{})}
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}})
+	if err := noRACK(s); err != nil {
+		t.Fatal(err)
+	}
 	if e := s.CreateNIC(1, w.other); e != nil {
 		t.Fatal(e)
 	}

@@ -26,10 +26,10 @@ import (
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/filemanager"
 
+	"github.com/parewes/uniconnect-core/v2/interop/uniout"
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/adaptive"
 	"github.com/parewes/uniconnect-core/v2/uni/route"
-	"github.com/parewes/uniconnect-core/v2/interop/uniout"
 )
 
 // AdaptiveOptions name the services that are to be got through without a server.

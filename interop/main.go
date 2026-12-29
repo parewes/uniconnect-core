@@ -47,9 +47,9 @@ import (
 	"github.com/sagernet/sing-box/log"
 
 	"github.com/parewes/uniconnect-core/v2/interop/policyout"
+	"github.com/parewes/uniconnect-core/v2/interop/unicore"
 	"github.com/parewes/uniconnect-core/v2/uni/adaptive"
 	"github.com/parewes/uniconnect-core/v2/uni/route"
-	"github.com/parewes/uniconnect-core/v2/interop/unicore"
 )
 
 func usage() {

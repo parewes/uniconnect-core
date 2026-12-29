@@ -226,10 +226,10 @@ func (t *tunDevice) setUp(o *tunOptions, l *logger) error {
 		}
 		return t.luid.SetIPAddressesForFamily(family, list)
 	}
-	if err := set(windows.AF_INET, four); err != nil {
+	if err := ready(func() error { return set(windows.AF_INET, four) }); err != nil {
 		return err
 	}
-	if err := set(windows.AF_INET6, six); err != nil { // IPv6 may be switched off in the system
+	if err := ready(func() error { return set(windows.AF_INET6, six) }); err != nil { // IPv6 may be switched off in the system
 		l.warn("the interface ", o.InterfaceName, " has no IPv6: ", err)
 		o.prefixes = four
 	}
@@ -343,14 +343,12 @@ func route_(o *tunOptions, d device, l *logger) (io.Closer, error) {
 		if len(x.own) == 0 {
 			continue
 		}
-		var routes []*winipcfg.RouteData
 		for _, p := range except(x.all, o.exclude) {
-			routes = append(routes, &winipcfg.RouteData{Destination: p, NextHop: x.all.Addr(), Metric: 0})
+			if err := ready(func() error { return t.luid.AddRoute(p, x.all.Addr(), 0) }); err != nil {
+				return nil, fmt.Errorf("the route %s: %w", p, err)
+			}
 		}
-		if err := t.luid.SetRoutesForFamily(x.family, routes); err != nil {
-			return nil, fmt.Errorf("routes: %w", err)
-		}
-		if err := t.luid.SetDNS(x.family, []netip.Addr{x.own[0].Addr().Next()}, nil); err != nil {
+		if err := ready(func() error { return t.luid.SetDNS(x.family, []netip.Addr{x.own[0].Addr().Next()}, nil) }); err != nil {
 			return nil, fmt.Errorf("DNS: %w", err)
 		}
 	}
@@ -365,6 +363,20 @@ func route_(o *tunOptions, d device, l *logger) (io.Closer, error) {
 	}
 	flushDNS(l)
 	return r, nil
+}
+
+// ready does something with a card that has just been made: for a moment some parts of Windows do not know it yet.
+func ready(do func() error) (err error) {
+	for range 50 {
+		if err = do(); err == nil || errors.Is(err, windows.ERROR_OBJECT_ALREADY_EXISTS) {
+			return nil
+		}
+		if !errors.Is(err, windows.ERROR_NOT_FOUND) && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
 }
 
 // Close removes the filters. The routes and the DNS server belong to the card and go with it.

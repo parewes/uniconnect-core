@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"runtime"
 	"sync"
 	"time"
 
@@ -81,9 +82,25 @@ func newNetstack(dev device, mtu int, c *Core, tag string) (*netstack, error) {
 			return nil, stackError(e)
 		}
 	}
+	if err := noRACK(n.stack); err != nil {
+		return nil, err
+	}
 	n.stack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(n.stack, 0, mostHalf, n.accept).HandlePacket)
 	n.stack.SetTransportProtocolHandler(udp.ProtocolNumber, n.packet)
 	return n, nil
+}
+
+// noRACK: the clock of Windows is too coarse for this way to notice lost packets. It takes packets for lost that are only on their
+// way, and a download stands still (github.com/tailscale/tailscale/issues/9707).
+func noRACK(s *stack.Stack) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	none := tcpip.TCPRecovery(0)
+	if e := s.SetTransportProtocolOption(tcp.ProtocolNumber, &none); e != nil {
+		return stackError(e)
+	}
+	return nil
 }
 
 func (n *netstack) start() { go n.read() }

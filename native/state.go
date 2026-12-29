@@ -277,7 +277,7 @@ func (b *builder) group(o *config.Group, path []string) (*node, error) {
 				return nil, err
 			}
 			if id == o.Default { // to choose another one in silence would lead the traffic somewhere else
-				return nil, fmt.Errorf("group %s: the chosen server cannot be used: %w", o.ID, err)
+				return nil, fmt.Errorf("group %s: the chosen server %q cannot be used: %w", o.ID, id, err)
 			}
 			continue
 		}

@@ -480,6 +480,7 @@ func (p *proxyServer) forward(c *Core, conn *buffered, req *http.Request, from n
 			}
 		}
 		resp.Close = !keep && !informational
+		resp.ProtoMajor, resp.ProtoMinor = 1, 1 // it is our answer: an old site must not make the program take us for as old
 		if err := resp.Write(conn); err != nil {
 			return false, err
 		}

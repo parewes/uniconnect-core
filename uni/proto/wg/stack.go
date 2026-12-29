@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"sync"
 
 	"github.com/metacubex/wireguard-go/tun"
@@ -72,6 +73,10 @@ func newStack(addresses []netip.Prefix, mtu int) (*netstack, error) {
 	sack, cubic := tcpip.TCPSACKEnabled(true), tcpip.CongestionControlOption("cubic")
 	n.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
 	n.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &cubic)
+	if runtime.GOOS == "windows" { // its clock is too coarse for RACK: downloads stand still, see native/netstack.go
+		none := tcpip.TCPRecovery(0)
+		n.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &none)
+	}
 	n.stack.AddRoute(tcpip.Route{Destination: header.IPv4EmptySubnet, NIC: nic})
 	n.stack.AddRoute(tcpip.Route{Destination: header.IPv6EmptySubnet, NIC: nic})
 	n.events <- tun.EventUp

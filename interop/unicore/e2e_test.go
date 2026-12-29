@@ -29,6 +29,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -346,6 +347,28 @@ var notNative = map[string]bool{"singbox/openvpn": true, "clash/openvpn": true, 
 
 func (e *e2eEnv) checkNative(t *testing.T, cases []e2eCase, ports map[string]int, config obj) {
 	raw, _ := json.Marshal(config)
+	// a rule that leads to a server which cannot be used is a mistake in the config, so these are not in it
+	without := map[string]bool{}
+	for _, c := range cases {
+		if notNative[c.name] {
+			for _, x := range append([]obj{c.out}, c.extra...) {
+				tag, _ := x["tag"].(string)
+				without[tag], without["in-"+tag] = true, true
+			}
+		}
+	}
+	var doc obj
+	_ = json.Unmarshal(raw, &doc)
+	drop := func(list any, field string) []any {
+		all, _ := list.([]any)
+		return slices.DeleteFunc(all, func(x any) bool { name, _ := x.(obj)[field].(string); return without[name] })
+	}
+	for _, name := range []string{"inbounds", "outbounds", "endpoints"} {
+		doc[name] = drop(doc[name], "tag")
+	}
+	rules := doc["route"].(obj)
+	rules["rules"] = drop(rules["rules"], "outbound")
+	raw, _ = json.Marshal(doc)
 	client, err := native.New(native.Options{Config: raw, Memory: native.MemoryOptions{Keep: true}})
 	if err != nil {
 		t.Fatalf("native core: %v", err)

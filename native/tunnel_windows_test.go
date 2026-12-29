@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,7 +53,8 @@ func portOf(t *testing.T, address string) int {
 
 func begin(t *testing.T, config string) *Core {
 	t.Helper()
-	c, err := New(Options{Config: []byte(config), Memory: MemoryOptions{Keep: true}, Dir: t.TempDir()})
+	dir := filepath.Join(os.TempDir(), "uniconnect-tunnel-test") // not t.TempDir: the driver is in use until the program ends
+	c, err := New(Options{Config: []byte(config), Memory: MemoryOptions{Keep: true}, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

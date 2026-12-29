@@ -32,10 +32,10 @@ import (
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/filemanager"
 
+	"github.com/parewes/uniconnect-core/v2/interop/uniout"
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/dns"
 	"github.com/parewes/uniconnect-core/v2/uni/route"
-	"github.com/parewes/uniconnect-core/v2/interop/uniout"
 )
 
 const Type = "policy"
