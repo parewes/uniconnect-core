@@ -10,7 +10,10 @@ import (
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/gost"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/hysteria"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/ipsec"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/mieru"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/openconnect"
+	"github.com/parewes/uniconnect-core/v2/uni/proto/openvpn"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/snell"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/ssr"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/sudoku"
@@ -55,6 +58,28 @@ func init() {
 		}
 		return sudoku.New(sudoku.Config{Server: p.to, Key: s.Password, Method: s.Method, TableType: x.TableType, Tables: x.Tables, PaddingMin: low, PaddingMax: high,
 			Packed: x.Packed, Mask: !x.NoMask, PathRoot: x.PathRoot}, p.via)
+	}
+	more[OpenVPNProto] = func(s *Server, p parts) (uni.Outbound, error) {
+		x := or(s.OpenVPN)
+		return openvpn.New(openvpn.Config{Server: p.to, TCP: x.TCP, CA: x.CA, Cert: x.Cert, Key: x.Key, TLSAuth: x.TLSAuth, TLSCrypt: x.TLSCrypt, TLSCryptV2: x.TLSCryptV2,
+			Direction: x.KeyDirection, Username: s.Username, Password: s.Password, Ciphers: x.Ciphers, Cipher: x.Cipher, Auth: x.Auth, Name: x.Name, Insecure: x.Insecure,
+			Framing: x.Framing, MTU: x.MTU, Resolve: p.env.Resolve}, p.via)
+	}
+	more[OpenConnectProto] = func(s *Server, p parts) (uni.Outbound, error) {
+		x := or(s.OpenConnect)
+		if p.over.ServerName == "" {
+			p.over.ServerName = s.Address
+		}
+		return openconnect.New(openconnect.Config{Server: p.to, TLS: p.over, Username: s.Username, Password: s.Password, Group: x.Group, Path: x.Path, MTU: x.MTU, Resolve: p.env.Resolve}, p.via)
+	}
+	more[IKEv2Proto] = func(s *Server, p parts) (uni.Outbound, error) {
+		x := or(s.IPsec)
+		return ipsec.New(ipsec.Config{Server: p.to, PSK: x.PSK, Username: s.Username, Password: s.Password, Cert: x.Cert, Key: x.Key, CA: x.CA, Insecure: x.Insecure,
+			LocalID: x.LocalID, RemoteID: x.RemoteID, MTU: x.MTU, Resolve: p.env.Resolve}, p.via)
+	}
+	more[L2TPProto] = func(s *Server, p parts) (uni.Outbound, error) {
+		x := or(s.IPsec)
+		return ipsec.NewL2TP(ipsec.L2TPConfig{Server: p.to, PSK: x.PSK, Username: s.Username, Password: s.Password, MTU: x.MTU, Resolve: p.env.Resolve}, p.via)
 	}
 	more[GostRelay] = func(s *Server, p parts) (uni.Outbound, error) {
 		return gost.New(gost.Config{Server: p.to, Username: s.Username, Password: s.Password, Stream: p.st}, p.via)

@@ -137,6 +137,9 @@ func (r *Result) clash(n *node) (s config.Server, err error) {
 		s.WireGuard, s.Address, s.Port = w, "", 0
 		return s, nil
 	default:
+		if known, err := r.clashVPN(n, typ, &s); known {
+			return s, err
+		}
 		known, needs, err := r.clashThird(n, typ, &s, t)
 		switch {
 		case !known:

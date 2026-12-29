@@ -343,7 +343,7 @@ func TestE2EProtocolsOldEngines(t *testing.T) { e2eProtocols(t, true, false) }
 func TestE2ENativeCore(t *testing.T) { e2eProtocols(t, false, true) }
 
 // notNative are the cases that UniConnect Core does without, see its registry of protocols.
-var notNative = map[string]bool{"singbox/openvpn": true, "clash/openvpn": true}
+var notNative = map[string]bool{}
 
 func (e *e2eEnv) checkNative(t *testing.T, cases []e2eCase, ports map[string]int, config obj) {
 	raw, _ := json.Marshal(config)
@@ -522,7 +522,7 @@ func e2eProtocols(t *testing.T, oldEngines, native_ bool) {
 		{name: "singbox/wireguard", endpoint: true, out: obj{"type": "wireguard", "system": false, "address": []string{"10.77.0.2/32"},
 			"private_key": e.wgCliPriv, "peers": []any{obj{"address": "127.0.0.1", "port": port["wg"], "public_key": e.wgSrvPub, "allowed_ips": []string{"0.0.0.0/0"}}}}, udp: true},
 		{name: "singbox/openvpn", endpoint: true, out: obj{"type": "openvpn-client", "server": "127.0.0.1", "server_port": port["ovpn"], "network": "udp",
-			"username": "u", "password": e2ePass, "tls": obj{"certificate_path": e.certPath, "server_name": "test.local"}}, udp: true},
+			"username": "u", "password": e2ePass, "tls": obj{"certificate": e.certPEM, "server_name": "test.local"}}, udp: true},
 		{name: "singbox/naive", out: sb("naive", "naive", obj{"username": "u", "password": e2ePass, "tls": naiveTLS})},
 
 		// Xray inside the core

@@ -29,7 +29,7 @@ type Request struct {
 // Answer is what has been found in it.
 type Answer struct {
 	ID       string          `json:"id"`
-	Format   string          `json:"format,omitempty"` // links | clash | xray | sing-box
+	Format   string          `json:"format,omitempty"` // links | clash | xray | sing-box | openvpn
 	Servers  []config.Server `json:"servers"`
 	Groups   []Group         `json:"groups"`
 	Warnings []string        `json:"warnings"`
@@ -122,6 +122,12 @@ func read(text string) ([]part, string, error) {
 				return nil, "", err
 			}
 			return []part{{Result: r}}, "clash", nil
+		case importer.LooksLikeOVPN(text):
+			r, err := importer.OVPN(text)
+			if err != nil {
+				return nil, "", err
+			}
+			return []part{{Result: r}}, "openvpn", nil
 		case strings.Contains(text, "://"):
 			r := importer.Links(text)
 			for i := range r.Servers {

@@ -165,7 +165,7 @@ func TestClash(t *testing.T) {
 	  {"name": "b", "type": "hysteria2", "server": "h", "port": 443, "password": "p", "up": "30 Mbps", "down": "10 MBps", "ports": "1000-2000,3000", "hop-interval": "10-20", "sni": "s", "skip-cert-verify": true},
 	  {"name": "c", "type": "tuic", "server": "h", "port": 443, "uuid": "` + id + `", "password": "p", "congestion-controller": "bbr", "reduce-rtt": true, "dialer-proxy": "a"},
 	  {"name": "d", "type": "ss", "server": "h", "port": 443, "cipher": "aes-128-gcm", "password": "p"},
-	  {"name": "e", "type": "openvpn", "server": "h", "port": 443}
+	  {"name": "e", "type": "masque", "server": "h", "port": 443}
 	]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestClash(t *testing.T) {
 	if s := find(t, r, "c"); s.Via != "a" || !s.TUIC.EarlyData {
 		t.Errorf("c: %+v", s)
 	}
-	if len(r.Servers) != 4 || !warned(r, "e: openvpn") {
+	if len(r.Servers) != 4 || !warned(r, "e: masque") {
 		t.Errorf("warnings: %q", r.Warnings)
 	}
 }

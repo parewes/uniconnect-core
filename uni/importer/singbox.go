@@ -207,6 +207,9 @@ func singbox(n *node, typ string) (s config.Server, err error) {
 		}
 		s.WireGuard, s.Address, s.Port = w, "", 0
 	default:
+		if known, e := singboxVPN(n, typ, &s); known {
+			return s, e
+		}
 		if known, e := singboxThird(n, typ, &s); !known {
 			return s, fmt.Errorf("%s: %w", typ, errUnsupported)
 		} else if err = e; err == nil && typ == "naive" {

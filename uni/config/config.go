@@ -63,6 +63,9 @@ type Server struct {
 	Naive       *Naive       `json:"naive,omitempty"`
 	TrustTunnel *TrustTunnel `json:"trusttunnel,omitempty"`
 	DNSTT       *DNSTT       `json:"dnstt,omitempty"`
+	OpenVPN     *OpenVPN     `json:"openvpn,omitempty"`
+	OpenConnect *OpenConnect `json:"openconnect,omitempty"`
+	IPsec       *IPsec       `json:"ipsec,omitempty"` // ikev2 and l2tp
 
 	Unblock json.RawMessage `json:"unblock,omitempty"`
 }
@@ -239,6 +242,47 @@ type TrustTunnel struct {
 	QUIC       bool   `json:"quic,omitempty"`
 	BBRProfile string `json:"bbr_profile,omitempty"`
 }
+
+// OpenVPN is a profile (.ovpn) in other words. Certificates and keys are the PEM text itself, not files.
+type OpenVPN struct {
+	TCP          bool     `json:"tcp,omitempty"`
+	CA           string   `json:"ca,omitempty"`
+	Cert         string   `json:"cert,omitempty"`
+	Key          string   `json:"key,omitempty"`
+	TLSAuth      string   `json:"tls_auth,omitempty"`
+	TLSCrypt     string   `json:"tls_crypt,omitempty"`
+	TLSCryptV2   string   `json:"tls_crypt_v2,omitempty"`
+	KeyDirection string   `json:"key_direction,omitempty"`
+	Ciphers      []string `json:"ciphers,omitempty"`
+	Cipher       string   `json:"cipher,omitempty"`
+	Auth         string   `json:"auth,omitempty"`    // the digest
+	Name         string   `json:"name,omitempty"`    // what the certificate of the server has to say
+	Framing      string   `json:"framing,omitempty"` // "comp-lzo no", "compress stub-v2"
+	Insecure     bool     `json:"insecure,omitempty"`
+	MTU          int      `json:"mtu,omitempty"`
+}
+
+// OpenConnect: the rest is the name, the password and the TLS of the server.
+type OpenConnect struct {
+	Group string `json:"group,omitempty"`
+	Path  string `json:"path,omitempty"`
+	MTU   int    `json:"mtu,omitempty"`
+}
+
+// IPsec: the name and the password are those of the server. L2TP takes only the shared key of these.
+type IPsec struct {
+	PSK      string `json:"psk,omitempty"`
+	Cert     string `json:"cert,omitempty"` // PEM, as the key and the CA
+	Key      string `json:"key,omitempty"`
+	CA       string `json:"ca,omitempty"`
+	LocalID  string `json:"local_id,omitempty"`
+	RemoteID string `json:"remote_id,omitempty"`
+	Insecure bool   `json:"insecure,omitempty"`
+	MTU      int    `json:"mtu,omitempty"`
+}
+
+// usualPorts are for protocols whose port nobody writes.
+var usualPorts = map[string]uint16{OpenVPNProto: 1194, OpenConnectProto: 443, IKEv2Proto: 500, L2TPProto: 500}
 
 // DNSTT is only a way to a server: another one goes via it.
 type DNSTT struct {
@@ -446,6 +490,11 @@ func (s *Server) build(via uni.Dialer, env Env) (uni.Outbound, error) {
 			return nil, err
 		}
 		via = unblock.Over(via, plan)
+	}
+	if p := usualPorts[s.Protocol]; p != 0 && s.Port == 0 {
+		x := *s
+		x.Port = p
+		s = &x
 	}
 	if s.Protocol != WireGuardP && s.Protocol != DNSTTProto && (s.Address == "" || s.Port == 0 && (s.Mieru == nil || s.Mieru.Ports == "")) {
 		return nil, errors.New("no address or port")

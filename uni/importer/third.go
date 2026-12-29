@@ -312,6 +312,9 @@ func flag(q url.Values, keys ...string) bool {
 
 // linkThird reads the link of a less common protocol.
 func linkThird(scheme string, u *url.URL, q url.Values, s *config.Server) (known bool, err error) {
+	if linkVPN(scheme, u, q, s) {
+		return true, nil
+	}
 	user := u.User.Username()
 	password, _ := u.User.Password()
 	switch scheme {
