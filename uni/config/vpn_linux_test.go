@@ -399,6 +399,11 @@ func TestVPNs(t *testing.T) {
 	l.serve("site", []string{"VPN_SITE=1"}, os.Args[0], "-test.run=^TestVPNSite$")
 	cases := append(append(l.openvpn(), l.ocserv()...), l.strongswan()...)
 	time.Sleep(4 * time.Second)
+	for _, line := range strings.Split(l.log("strongswan", 10000), "\n") {
+		if strings.Contains(line, "CFG") || strings.Contains(line, "fail") || strings.Contains(line, "LIB") {
+			t.Log("strongswan: ", line)
+		}
+	}
 	want := sha256.New()
 	block := make([]byte, 64<<10)
 	for i := range block {

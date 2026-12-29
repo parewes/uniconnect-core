@@ -103,7 +103,7 @@ jobs:
           sudo env GITHUB_ACTIONS=true ./vpns.test -test.v -test.timeout 10m -test.run '^TestVPNs$' > vpns.log 2>&1 || bad=1
           cat vpns.log
           echo "::notice title=VPNs::$(grep -E '^ *--- |vpn_linux_test.go:[0-9]+: (up after|8 MiB)|no module' vpns.log | esc)"
-          if [ $bad != 0 ]; then echo "::error title=VPNs::$(grep -vE '^=== ' vpns.log | tail -n 160 | cut -c1-220 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
+          if [ $bad != 0 ]; then echo "::error title=VPNs::$(grep -vE '^=== ' vpns.log | grep -vE 'enc 0|activating new tasks|nothing to initiate' | tail -n 200 | cut -c1-220 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
           exit $bad
 
   tunnel:
