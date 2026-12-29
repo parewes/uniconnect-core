@@ -233,7 +233,16 @@ func (c *Config) browser(ctx context.Context, conn net.Conn) (Conn, error) {
 		c.SignHello(hello.Raw)
 		copy(hello.SessionId, hello.Raw[SessionIDAt:])
 	}
-	return uConn{u}, u.HandshakeContext(ctx)
+	err = u.HandshakeContext(ctx)
+	forget(u)
+	return uConn{u}, err
+}
+
+// forget drops what only the handshake needed: the keys and the hello of a browser are thirty kilobytes, and an open connection
+// would keep them.
+func forget(u *utls.UConn) {
+	u.HandshakeState = utls.PubClientHandshakeState{}
+	u.Extensions = nil
 }
 
 // offerHTTP1 rewrites the ALPN of a browser hello. ALPS goes too: it is about HTTP/2 and Chrome does not send it

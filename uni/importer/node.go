@@ -17,6 +17,8 @@ type Result struct {
 	Servers  []config.Server
 	Groups   []config.Group
 	Warnings []string
+	// Left says why a server is not among them, by its id.
+	Left map[string]error
 }
 
 func (r *Result) warn(format string, a ...any) {

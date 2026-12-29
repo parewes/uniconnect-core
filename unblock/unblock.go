@@ -16,14 +16,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	N "github.com/sagernet/sing/common/network"
-
-	tf "github.com/sagernet/sing-box/common/tlsfragment"
 )
 
-// Options is the "unblock" object of a server (sing-box outbound "unblock", or the "unblock" field of
-// the "xray" and "clash" outbounds). Profile picks a preset; the other fields override it.
+// Options is the "unblock" object of a server. Profile picks a preset; the other fields override it.
 type Options struct {
 	Profile  string `json:"profile,omitempty"`
 	Split    string `json:"split,omitempty"`    // sni | labels | first | chunks | none
@@ -179,7 +174,7 @@ func (p *Plan) Cuts(b []byte) []int {
 		lo, hi = 6, recEnd
 	}
 	var cuts []int
-	sn := tf.IndexTLSServerName(b)
+	sn := findName(b)
 	switch p.Split {
 	case "none":
 	case "sni":
@@ -309,10 +304,7 @@ func (c *Conn) Write(b []byte) (int, error) {
 		}
 		return len(b), nil
 	}
-	nd, _ := N.UnwrapReader(c.Conn).(noDelayer)
-	if nd != nil {
-		_ = nd.SetNoDelay(true)
-	}
+	noDelay(c.Conn)
 	for i, piece := range pieces {
 		if _, err := c.Conn.Write(piece); err != nil {
 			return 0, err
@@ -327,6 +319,24 @@ func (c *Conn) Write(b []byte) (int, error) {
 }
 
 func (c *Conn) Upstream() any { return c.Conn }
+
+// noDelay finds the socket under the layers: without this the system could put the pieces together again.
+func noDelay(c net.Conn) {
+	for c != nil {
+		if x, ok := c.(noDelayer); ok {
+			_ = x.SetNoDelay(true)
+			return
+		}
+		switch x := c.(type) {
+		case interface{ NetConn() net.Conn }:
+			c = x.NetConn()
+		case interface{ Upstream() any }:
+			c, _ = x.Upstream().(net.Conn)
+		default:
+			return
+		}
+	}
+}
 
 // Registry: server address → plan. Xray dials through one global system dialer, so the "xray"
 // outbound registers its server addresses here and the dialer looks them up.

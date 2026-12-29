@@ -15,17 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/parewes/uniconnect-core/v2/unblock"
 	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/dns"
 	"github.com/parewes/uniconnect-core/v2/uni/group"
-	"github.com/parewes/uniconnect-core/v2/uni/proto/anytls"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/hysteria2"
-	"github.com/parewes/uniconnect-core/v2/uni/proto/proxy"
-	"github.com/parewes/uniconnect-core/v2/uni/proto/ss"
-	"github.com/parewes/uniconnect-core/v2/uni/proto/trojan"
-	"github.com/parewes/uniconnect-core/v2/uni/proto/tuic"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/vless"
-	"github.com/parewes/uniconnect-core/v2/uni/proto/vmess"
 	"github.com/parewes/uniconnect-core/v2/uni/proto/wg"
 	"github.com/parewes/uniconnect-core/v2/uni/stream"
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
@@ -94,6 +89,12 @@ const (
 	GostRelay    = "gost-relay"
 	// Pipe is only a transport: whatever goes via it reaches the server behind it. ShadowTLS in front of Shadowsocks.
 	Pipe = "pipe"
+
+	OpenVPNProto     = "openvpn"
+	OpenConnectProto = "openconnect" // Cisco AnyConnect
+	IKEv2Proto       = "ikev2"
+	L2TPProto        = "l2tp" // over IPsec
+	DNSTTProto       = "dnstt"
 )
 
 // Multiplex carries many connections in a few.
@@ -276,6 +277,10 @@ type Group struct {
 	Default  string   `json:"default,omitempty"`
 	URL      string   `json:"url,omitempty"`
 	Interval string   `json:"interval,omitempty"`
+	// Tolerance is for urltest: another server has to be faster by so many milliseconds; 0: 50.
+	Tolerance int `json:"tolerance,omitempty"`
+	// Interrupt: when another server is chosen, connections through the one before are closed.
+	Interrupt bool `json:"interrupt,omitempty"`
 
 	// How a balancer of Xray measures and picks. Only the importer knows these.
 	Probe *group.Probe `json:"-"`
@@ -409,8 +414,7 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 			break
 		}
 		var x uni.Outbound
-		if x, err = stream.NewMultiplex(stream.Multiplex{Protocol: m.Protocol, MaxConnections: m.MaxConnections, MinStreams: m.MinStreams, MaxStreams: m.MaxStreams,
-			Padding: m.Padding, OnlyTCP: m.OnlyTCP}, o); err == nil {
+		if x, err = multiplexed(m, o); err == nil {
 			return x, nil
 		}
 	default:
@@ -421,8 +425,16 @@ func (s *Server) Build(via uni.Dialer, env Env) (uni.Outbound, error) {
 }
 
 func (s *Server) build(via uni.Dialer, env Env) (uni.Outbound, error) {
-	if len(s.Unblock) > 0 {
-		return nil, errors.New("unblock is not moved to the new engine yet")
+	if len(s.Unblock) > 0 && string(s.Unblock) != "null" {
+		var o unblock.Options
+		if err := json.Unmarshal(s.Unblock, &o); err != nil {
+			return nil, fmt.Errorf("unblock: %w", err)
+		}
+		plan, err := unblock.Build(o)
+		if err != nil {
+			return nil, err
+		}
+		via = unblock.Over(via, plan)
 	}
 	if s.Protocol != WireGuardP && (s.Address == "" || s.Port == 0 && (s.Mieru == nil || s.Mieru.Ports == "")) {
 		return nil, errors.New("no address or port")
@@ -451,20 +463,6 @@ func (s *Server) build(via uni.Dialer, env Env) (uni.Outbound, error) {
 			c.Multiplex = stream.MultiplexCool{Concurrency: m.Concurrency, UDPConcurrency: m.UDPConcurrency, UDP443: m.UDP443}
 		}
 		return vless.New(c, via)
-	case VMess:
-		return vmess.New(vmess.Config{Server: to, ID: s.UUID, Security: s.Security, PlainUDP: s.PlainUDP, Stream: st}, via)
-	case Trojan:
-		return trojan.New(trojan.Config{Server: to, Password: s.Password, Stream: st}, via)
-	case Shadowsocks:
-		o, err := ss.New(ss.Config{Server: to, Method: s.Method, Password: s.Password, Stream: st}, via)
-		if err == nil && s.UDPOverTCP {
-			o = overTCP{o}
-		}
-		return o, err
-	case SOCKS:
-		return proxy.NewSOCKS5(proxy.Config{Server: to, Username: s.Username, Password: s.Password, TLS: st.TLS}, via)
-	case HTTP:
-		return proxy.NewHTTP(proxy.Config{Server: to, Username: s.Username, Password: s.Password, TLS: st.TLS}, via)
 	case Hysteria:
 		c := hysteria2.Config{Server: to, Password: s.Password, TLS: over}
 		if h := s.Hysteria2; h != nil {
@@ -473,18 +471,6 @@ func (s *Server) build(via uni.Dialer, env Env) (uni.Outbound, error) {
 			c.Up, c.Down, c.BBRProfile = h.Up, h.Down, h.BBRProfile
 		}
 		return hysteria2.New(c, via)
-	case Tuic:
-		c := tuic.Config{Server: to, ID: s.UUID, Password: s.Password, TLS: over}
-		if t := s.TUIC; t != nil {
-			c.Congestion, c.UDPStreams, c.EarlyData, c.Heartbeat = t.Congestion, t.UDPStreams, t.EarlyData, time.Duration(t.Heartbeat)*time.Millisecond
-		}
-		return tuic.New(c, via)
-	case AnyTLSProto:
-		c := anytls.Config{Server: to, Password: s.Password, Stream: st}
-		if a := s.AnyTLS; a != nil {
-			c.IdleTimeout, c.MinIdle = time.Duration(a.IdleTimeout)*time.Second, a.MinIdle
-		}
-		return anytls.New(c, via)
 	case WireGuardP:
 		w := s.WireGuard
 		if w == nil {
@@ -503,10 +489,7 @@ func (s *Server) build(via uni.Dialer, env Env) (uni.Outbound, error) {
 		}
 		return wg.New(c, via)
 	}
-	if o, err := s.third(to, st, over, via, env); o != nil || err != nil {
-		return o, err
-	}
-	return nil, fmt.Errorf("unknown protocol %q", s.Protocol)
+	return s.other(to, st, over, via, env)
 }
 
 // Set builds servers when they are asked for, each once, together with the ones they go through.

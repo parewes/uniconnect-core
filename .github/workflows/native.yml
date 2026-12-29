@@ -1,0 +1,131 @@
+# UniConnect Core on its own: three profiles, no engine of anybody else in the program. sing-box, Xray and mihomo are only the
+# servers it is tested with (interop/, a module of its own). The results go into annotations: they can be read without signing in.
+name: native
+on:
+  push:
+    branches: [native-2.1]
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # name, log: what has passed and what has not
+  TELL: |
+    esc() { cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}'; }
+    tell() {
+      echo "::notice title=$1::passed $(grep -cE '^ *--- PASS' "$2" || true), failed $(grep -cE '^ *--- FAIL' "$2" || true), skipped $(grep -cE '^ *--- SKIP' "$2" || true)%0A$(grep -E 'tunnel_windows_test.go|connected in' "$2" | head -n 40 | esc)"
+      if grep -qE '^ *--- FAIL|^FAIL|^panic|^fatal error|DATA RACE|build failed' "$2"; then
+        echo "::error title=$1::$(grep -E '_test\.go:[0-9]+:|^ *--- FAIL|^FAIL|^panic|^fatal error|DATA RACE|cannot|undefined|uniconnect-core/v2/.*\.go:[0-9]+' "$2" | head -n 90 | esc)"
+      fi
+    }
+jobs:
+  units:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        profile: [lite, adaptive, full]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format and vet
+        run: |
+          eval "$TELL"
+          tags=${{ matrix.profile }}; [ $tags = adaptive ] && tags=
+          if [ "$RUNNER_OS" = Linux ]; then
+            wrong=$(gofmt -l native uni unblock subscription cmd internal interop)
+            if [ -n "$wrong" ]; then echo "::error title=gofmt::$(echo "$wrong" | esc)"; exit 1; fi
+          fi
+          go vet -tags "$tags" ./... > vet.log 2>&1 || { cat vet.log; echo "::error title=vet ${{ matrix.profile }} $RUNNER_OS::$(head -n 60 vet.log | esc)"; exit 1; }
+      - name: Tests
+        run: |
+          eval "$TELL"
+          tags=${{ matrix.profile }}; [ $tags = adaptive ] && tags=
+          race=; [ "$RUNNER_OS" = Linux ] && race=-race
+          bad=0
+          go test $race -tags "$tags" -count=1 -timeout 12m -v ./native ./uni/... ./unblock ./subscription ./cmd/... > units.log 2>&1 || bad=1
+          cat units.log
+          tell "units ${{ matrix.profile }} $RUNNER_OS" units.log
+          exit $bad
+
+  servers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: interop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: interop/go.mod
+          cache-dependency-path: interop/go.sum
+      - name: The whole core against servers of others
+        run: |
+          eval "$TELL"
+          bad=0
+          run() {
+            name=$1; shift
+            go test -tags "$(cat BUILD_TAGS),full" -ldflags=-checklinkname=0 -count=1 -timeout 14m -v "$@" > "$name.log" 2>&1 || bad=1
+            cat "$name.log"
+            tell "$name $RUNNER_OS" "$name.log"
+          }
+          run whole-core -run '^TestE2ENativeCore$' ./unicore
+          run engine -run '^(TestNativeEngine|TestThirdStage|TestWebSocketPlugins|TestXrayFeatures|TestXraySubscriptions|TestMultiplex)$' ./unicore
+          exit $bad
+
+  tunnel:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: The real tunnel of Windows
+        run: |
+          eval "$TELL"
+          bad=0
+          go test -c -tags tunnel -o tunnel.test.exe ./native
+          (cd native && ../tunnel.test.exe -test.v -test.timeout 8m -test.run '^TestTunnel') > tunnel.log 2>&1 || bad=1
+          cat tunnel.log
+          tell "tunnel $RUNNER_OS" tunnel.log
+          if [ $bad != 0 ]; then echo "::error title=the end of the log::$(tail -n 60 tunnel.log | esc)"; fi
+          exit $bad
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Nothing of other engines
+        run: scripts/audit.sh
+      - name: Build
+        run: |
+          scripts/build.sh dist
+          GOCACHE=/tmp/other scripts/build.sh again linux/arm64 windows/amd64 > /dev/null
+          for f in again/uniconnect-core-*; do cmp "$f" "dist/$(basename "$f")"; done
+          size=$(stat -c %s dist/uniconnect-core-lite-*-linux-arm64)
+          echo "::notice title=files::$(cd dist && for f in uniconnect-core-*; do echo "$(stat -c %s "$f") $f"; done | awk '{printf "%.1f MiB %s%%0A", $1/1048576, $2}')$(awk '{printf "%s%%0A", $0}' dist/SHA256SUMS)"
+          [ "$size" -le $((30 * 1048576)) ]
+          for p in lite adaptive full; do ./dist/uniconnect-core-$p-*-linux-x64 version; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uniconnect-core
+          path: dist
+          retention-days: 30

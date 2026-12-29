@@ -52,13 +52,20 @@ func Core(raw []byte) (*Result, error) {
 			if n.text("strategy") == "round-robin" {
 				g.Type = "round-robin"
 			}
-			n.skip("interrupt_exist_connections", "idle_timeout", "tolerance")
+			g.Tolerance, g.Interrupt = n.whole("tolerance"), n.yes("interrupt_exist_connections")
+			n.skip("idle_timeout")
 			r.Groups = append(r.Groups, g)
 		case "xray":
-			if raw := n.find("unblock"); raw != nil {
-				r.warn("%s.unblock is not moved to the new engine yet", n.path)
-			}
+			first := len(r.Servers)
 			r.xrayGroup(n)
+			if raw := n.find("unblock"); raw != nil {
+				plan, _ := json.Marshal(raw)
+				for i := first; i < len(r.Servers); i++ {
+					if r.Servers[i].Via == "" { // the others reach their server through one of these
+						r.Servers[i].Unblock = plan
+					}
+				}
+			}
 			continue // has warned already
 		case "clash":
 			proxy := n.sub("proxy")
@@ -95,6 +102,10 @@ func Core(raw []byte) (*Result, error) {
 func (r *Result) add(n *node, s config.Server, err error) {
 	if err != nil {
 		r.warn("%s: %v, the server is left out", n.path, err)
+		if r.Left == nil {
+			r.Left = map[string]error{}
+		}
+		r.Left[n.path] = err
 		return
 	}
 	s.ID = n.path
@@ -107,7 +118,7 @@ var errUnsupported = errors.New("this protocol is not in the new engine yet")
 func singbox(n *node, typ string) (s config.Server, err error) {
 	s = config.Server{Address: n.text("server"), Port: n.port("server_port"), UUID: n.text("uuid"), Password: n.text("password"),
 		Username: n.text("username", "user")}
-	n.skip("network", "domain_resolver", "domain_strategy", "tcp_fast_open", "connect_timeout", "fallback_delay") // of the dialer: the next stages
+	n.skip("network", "domain_resolver", "domain_strategy", "tcp_fast_open", "connect_timeout", "fallback_delay", "inet4_bind_address", "inet6_bind_address") // of the dialer: the next stages
 	if s.TLS, err = singboxTLS(n.sub("tls")); err != nil {
 		return
 	}

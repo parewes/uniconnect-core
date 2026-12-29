@@ -141,6 +141,7 @@ func (c *Config) reality(ctx context.Context, conn net.Conn) (Conn, error) {
 		visit(u, c.ServerName, r.SpiderX)
 		return nil, errRealCertificate
 	}
+	forget(u)
 	return uConn{u}, nil
 }
 

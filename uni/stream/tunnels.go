@@ -106,7 +106,7 @@ func (x *Tunnels) openQUIC(ctx context.Context) (*h3session, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := quicx.Open(ctx, pc, x.server, &x.tls, quicx.Options{StreamWindow: 8 << 20, ConnWindow: 20 << 20,
+	c, err := quicx.Open(ctx, pc, x.server, &x.tls, quicx.Options{StreamWindow: uni.StreamWindow, ConnWindow: uni.ConnWindow,
 		IdleTimeout: 70 * time.Second, KeepAlive: 15 * time.Second, UniStreams: 16, Chrome: x.tls.Fingerprint != ""})
 	if err != nil {
 		return nil, err

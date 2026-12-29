@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/parewes/uniconnect-core/v2/uni"
-	"github.com/parewes/uniconnect-core/v2/uni/mux"
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 )
 
@@ -94,41 +93,11 @@ func New(cfg Config, via uni.Dialer, server uni.Target) (*Stream, error) {
 		s.dial = s.websocket
 	case "httpupgrade":
 		s.dial = s.httpUpgrade
-	case "obfs-http":
-		s.dial = s.over(func(_ context.Context, c net.Conn) (net.Conn, error) {
-			return &obfsHTTP{Conn: c, host: s.obfsHost(true)}, nil
-		})
-	case "obfs-tls":
-		s.dial = s.over(func(_ context.Context, c net.Conn) (net.Conn, error) {
-			return &obfsTLS{Conn: c, host: s.obfsHost(false)}, nil
-		})
-	case "shadowtls":
-		if err := s.checkShadowTLS(); err != nil {
-			return nil, err
-		}
-		s.dial = s.shadowTLS
-	case "restls":
-		r, err := s.restls()
-		if err != nil {
-			return nil, err
-		}
-		s.dial = s.over(r)
 	case "http-header":
 		if err := s.cfg.Header.check(); err != nil {
 			return nil, err
 		}
 		s.dial = s.httpHeader
-	case "mkcp", "kcp":
-		if cfg.TLS != nil && cfg.TLS.Reality != nil {
-			return nil, errors.New("REALITY does not work over mKCP")
-		}
-		if err := s.cfg.KCP.normalize(); err != nil {
-			return nil, err
-		}
-		if _, err := kcpMasks(cfg.KCP.Masks); err != nil {
-			return nil, err
-		}
-		s.dial = s.mkcp
 	case "grpc":
 		g := newGRPC(s)
 		s.dial, s.close = g.dial, g.close
@@ -142,27 +111,14 @@ func New(cfg Config, via uni.Dialer, server uni.Target) (*Stream, error) {
 		}
 		s.dial, s.close, s.x = x.dial, x.close, x
 	default:
-		return nil, fmt.Errorf("unknown transport %q", cfg.Type)
+		if err := s.rare(); err != nil {
+			return nil, err
+		}
 	}
-	switch cfg.Mux {
-	case "":
-	case "v2ray", "gost":
-		if raw := cfg.Type == "" || cfg.Type == "raw"; cfg.Type != "ws" && cfg.Type != "httpupgrade" && !(raw && cfg.Mux == "gost") {
-			return nil, fmt.Errorf("the multiplexer %s does not go inside of the transport %s", cfg.Mux, cfg.Type)
+	if cfg.Mux != "" {
+		if err := s.inside(); err != nil {
+			return nil, err
 		}
-		below := s.dial
-		s.dial = func(ctx context.Context) (net.Conn, error) {
-			c, err := below(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if cfg.Mux == "v2ray" {
-				return mux.NewCool(c, uni.NewTarget("127.0.0.1", 0))
-			}
-			return gostMux(c, cfg.Version)
-		}
-	default:
-		return nil, fmt.Errorf("unknown multiplexer %q", cfg.Mux)
 	}
 	return s, nil
 }
@@ -290,6 +246,14 @@ func (r *Range) UnmarshalJSON(b []byte) error {
 		r.From, r.To = r.To, r.From
 	}
 	return nil
+}
+
+// MarshalJSON writes what UnmarshalJSON reads: 5 or "5-10". A server of a subscription goes through JSON on its way into a config.
+func (r Range) MarshalJSON() ([]byte, error) {
+	if r.From == r.To {
+		return strconv.AppendInt(nil, int64(r.From), 10), nil
+	}
+	return fmt.Appendf(nil, "\"%d-%d\"", r.From, r.To), nil
 }
 
 func (r Range) or(from, to int) Range {

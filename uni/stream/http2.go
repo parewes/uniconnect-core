@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/net/http2"
 
+	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/browser"
 	"github.com/parewes/uniconnect-core/v2/uni/tlsx"
 	"github.com/parewes/uniconnect-core/v2/uni/wire"
@@ -132,8 +133,13 @@ func (d *duplex) RemoteAddr() net.Addr {
 }
 
 func newH2Transport(keepAlive time.Duration) *http2.Transport {
-	return &http2.Transport{AllowHTTP: true, DisableCompression: true, ReadIdleTimeout: keepAlive, PingTimeout: 15 * time.Second,
-		MaxDecoderHeaderTableSize: 65536, MaxHeaderListSize: 262144}
+	t := &http2.Transport{}
+	if uni.HTTPStreamWindow > 0 { // the error would be about a transport that is configured already
+		t, _ = http2.ConfigureTransports(&http.Transport{HTTP2: &http.HTTP2Config{MaxReceiveBufferPerStream: uni.HTTPStreamWindow, MaxReceiveBufferPerConnection: uni.HTTPConnWindow}})
+	}
+	t.AllowHTTP, t.DisableCompression, t.ReadIdleTimeout, t.PingTimeout = true, true, keepAlive, 15*time.Second
+	t.MaxDecoderHeaderTableSize, t.MaxHeaderListSize = 65536, 262144
+	return t
 }
 
 // chromeKeepAlive is how often Chrome pings an idle HTTP/2 connection.
@@ -181,7 +187,7 @@ func (p *h2pool) get(ctx context.Context) (*http2.ClientConn, error) {
 		_ = c.Close()
 		return nil, errors.New("the server does not speak HTTP/2")
 	}
-	cc, err := p.t.NewClientConn(c)
+	cc, err := newH2Conn(p.t, c)
 	if err != nil {
 		_ = c.Close()
 		return nil, err

@@ -22,18 +22,6 @@ import (
 	"github.com/parewes/uniconnect-core/v2/uni/wire"
 )
 
-// KCP has the options of kcpSettings; zero means the usual value.
-type KCP struct {
-	MTU    int `json:"mtu,omitempty"`    // 1350
-	TTI    int `json:"tti,omitempty"`    // milliseconds between two looks at what is lost, 50
-	Up     int `json:"up,omitempty"`     // megabytes per second, 5
-	Down   int `json:"down,omitempty"`   // 20
-	Times  int `json:"times,omitempty"`  // the window for sending is so many times bigger, 1
-	Buffer int `json:"buffer,omitempty"` // bytes that wait for an acknowledgement, 2 MB
-	// Masks hide what the packets are. The first is next to the data, the last is what everybody sees.
-	Masks []KCPMask `json:"masks,omitempty"`
-}
-
 func (k *KCP) normalize() error {
 	for _, x := range []struct {
 		v   *int

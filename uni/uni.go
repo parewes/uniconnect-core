@@ -96,7 +96,18 @@ type Socket interface {
 // ErrNoUDP is returned by outbounds that carry only TCP.
 var ErrNoUDP = errors.New("this outbound does not carry UDP")
 
-const udpBuffer = 7 << 20
+// NotHereError: this build of the core does without something that UniConnect Core Full has.
+type NotHereError struct {
+	What  string
+	Where string // empty: in Full
+}
+
+func (e *NotHereError) Error() string {
+	if e.Where != "" {
+		return e.What + " is only in " + e.Where
+	}
+	return e.What + " is only in UniConnect Core Full"
+}
 
 // Direct dials from this machine. Control hooks and the resolver of the host program go into the fields.
 type Direct struct {
@@ -111,7 +122,12 @@ func (d *Direct) DialTCP(ctx context.Context, to Target) (net.Conn, error) {
 }
 
 func (d *Direct) ListenUDP(ctx context.Context, _ Target) (PacketConn, error) {
-	pc, err := d.Listen.ListenPacket(ctx, "udp", ":0")
+	return d.ListenOn(ctx, "udp", ":0")
+}
+
+// ListenOn opens a socket of a certain kind (udp4, udp6) on a certain address of this machine.
+func (d *Direct) ListenOn(ctx context.Context, network, address string) (PacketConn, error) {
+	pc, err := d.Listen.ListenPacket(ctx, network, address)
 	if err != nil {
 		return nil, err
 	}

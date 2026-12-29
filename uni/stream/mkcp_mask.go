@@ -16,13 +16,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// KCPMask is a header in front of a packet or, without one, a cipher over it: AES with the password, or a checksum with a
-// simple XOR if there is none.
-type KCPMask struct {
-	Header string `json:"header,omitempty"` // dns, dtls, srtp, utp, wechat, wireguard
-	Value  string `json:"value,omitempty"`  // dns: the name asked for; without a header: the password
-}
-
 type kcpMask interface {
 	seal(p []byte) []byte
 	open(p []byte) []byte // in place; nil: not ours

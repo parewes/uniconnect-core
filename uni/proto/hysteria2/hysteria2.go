@@ -49,8 +49,6 @@ const (
 	maxMessage  = 2048
 	maxPadding  = 4096
 	alphabet    = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	window      = 8 << 20
-	connWindow  = window * 5 / 2
 	idleTimeout = 30 * time.Second
 	keepAlive   = 10 * time.Second
 )
@@ -127,7 +125,7 @@ func (h *client) open(ctx context.Context) (*session, error) {
 	if pc, err = h.c.obfuscate(pc); err != nil {
 		return nil, err // checked in New
 	}
-	c, err := quicx.Open(ctx, pc, h.c.Server, &h.c.TLS, quicx.Options{StreamWindow: window, ConnWindow: connWindow,
+	c, err := quicx.Open(ctx, pc, h.c.Server, &h.c.TLS, quicx.Options{StreamWindow: uni.StreamWindow, ConnWindow: uni.ConnWindow,
 		IdleTimeout: idleTimeout, KeepAlive: keepAlive, Datagrams: true, Chrome: h.c.TLS.Fingerprint != "" && h.c.Obfs == ""})
 	if err != nil {
 		return nil, fmt.Errorf("hysteria2: %w", err)

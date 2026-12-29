@@ -331,7 +331,7 @@ func (x *xhttp) connect(ctx context.Context) (*xclient, error) {
 		if p := x.o.Xmux.HKeepAlivePeriod; p != 0 {
 			keep = max(0, time.Duration(p)*time.Second)
 		}
-		cc, err := newH2Transport(keep).NewClientConn(conn)
+		cc, err := newH2Conn(newH2Transport(keep), conn)
 		if err != nil {
 			_ = conn.Close()
 			return nil, err
@@ -371,7 +371,7 @@ func (x *xhttp) connectQUIC(ctx context.Context) (*xclient, error) {
 	if p := x.o.Xmux.HKeepAlivePeriod; p != 0 {
 		keep = max(0, time.Duration(p)*time.Second)
 	}
-	c, err := quicx.Open(ctx, pc, x.s.server, x.s.cfg.TLS, quicx.Options{StreamWindow: 8 << 20, ConnWindow: 20 << 20, IdleTimeout: 5 * time.Minute,
+	c, err := quicx.Open(ctx, pc, x.s.server, x.s.cfg.TLS, quicx.Options{StreamWindow: uni.StreamWindow, ConnWindow: uni.ConnWindow, IdleTimeout: 5 * time.Minute,
 		KeepAlive: keep, UniStreams: 16, Chrome: true})
 	if err != nil {
 		return nil, err
@@ -600,11 +600,11 @@ type uploader struct {
 	err    error
 }
 
-// maxPosts is how many packets may be on the way at once. Servers keep up to 30 that came out of order.
-const maxPosts = 8
-
 func newUploader(x *xhttp, session string) *uploader {
 	u := &uploader{x: x, session: session, max: x.o.ScMaxEachPostBytes.or(1000000, 1000000).pick()}
+	if uni.PostSize > 0 {
+		u.max = min(u.max, uni.PostSize)
+	}
 	u.ctx, u.cancel = context.WithCancel(context.Background())
 	u.change = sync.NewCond(&u.mu)
 	go u.run()
@@ -657,7 +657,7 @@ func (u *uploader) run() {
 	var last time.Time
 	var wg sync.WaitGroup
 	defer wg.Wait() // before cancel: the last packets are still on the way
-	slots := make(chan struct{}, maxPosts)
+	slots := make(chan struct{}, uni.Posts)
 	for seq := int64(0); ; seq++ {
 		u.mu.Lock()
 		for len(u.data) == 0 && !u.closed && u.err == nil {

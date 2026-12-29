@@ -281,9 +281,30 @@ func (r *Resolver) Exchange(ctx context.Context, q *mdns.Msg, d route.Decision) 
 	if len(q.Question) != 1 {
 		return reply(q, mdns.RcodeFormatError), nil
 	}
+	name := route.Host(q.Question[0].Name)
+	profile, via := r.Plan(name, d)
+	return r.by(ctx, q, profile, via)
+}
+
+// Ask answers q with the servers of a profile, whatever the name is: the rules have been looked at by whoever asks.
+func (r *Resolver) Ask(ctx context.Context, q *mdns.Msg, profile string) (*mdns.Msg, error) {
+	if len(q.Question) != 1 {
+		return reply(q, mdns.RcodeFormatError), nil
+	}
+	via := ""
+	if p := r.profiles[profile]; p != nil {
+		if via = p.Via; via == "" {
+			via = route.Direct
+		}
+	} else if profile != System && profile != route.Block {
+		return nil, fmt.Errorf("dns: there is no profile %q", profile)
+	}
+	return r.by(ctx, q, profile, via)
+}
+
+func (r *Resolver) by(ctx context.Context, q *mdns.Msg, profile, via string) (*mdns.Msg, error) {
 	question := q.Question[0]
 	name := route.Host(question.Name)
-	profile, via := r.Plan(name, d)
 	switch profile {
 	case "hosts":
 		return reply(q, mdns.RcodeSuccess, addressRecords(question, r.hosts[name], 60)...), nil

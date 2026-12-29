@@ -16,8 +16,6 @@ import (
 	"sync"
 	"time"
 
-	awg3 "github.com/metacubex/amneziawg-go/device"
-	awg "github.com/metacubex/amneziawg-go/device_v1"
 	"github.com/metacubex/wireguard-go/device"
 
 	"github.com/parewes/uniconnect-core/v2/uni"
@@ -210,8 +208,8 @@ func (a *Amnezia) write(line func(k, v string)) error {
 		if err != nil {
 			return err
 		}
-		if min(a.S1, a.S2, a.S3, a.S4) < awg3.HeaderCipherNonceSize { // the library says so only when the tunnel starts
-			return fmt.Errorf("with a header protection key s1–s4 must be at least %d", awg3.HeaderCipherNonceSize)
+		if min(a.S1, a.S2, a.S3, a.S4) < headerNonce { // the library says so only when the tunnel starts
+			return fmt.Errorf("with a header protection key s1–s4 must be at least %d", headerNonce)
 		}
 		line("header_protection_key", key)
 	}
@@ -245,12 +243,7 @@ func (w *client) start() (*netstack, error) {
 		return nil, fmt.Errorf("wireguard: %w", err)
 	}
 	quiet := &device.Logger{Verbosef: device.DiscardLogf, Errorf: device.DiscardLogf}
-	var e engine
-	if w.c.Amnezia != nil && w.c.Amnezia.Version == 3 {
-		e = awg3.NewDevice(n, w.bind, quiet, 0)
-	} else {
-		e = awg.NewDevice(n, w.bind, quiet, 0)
-	}
+	e := newEngine(w.c.Amnezia, n, w.bind, quiet)
 	if err = e.IpcSet(w.setup); err == nil {
 		err = e.Up()
 	}
