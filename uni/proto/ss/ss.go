@@ -231,7 +231,59 @@ type streamConn struct {
 	werr error
 
 	r       *box
-	pending []byte
+	pending []byte // of in
+
+	// What has come from the server and has not been taken yet: one system call brings several pieces. While little comes, the
+	// buffer is small, because most connections wait most of the time.
+	in       []byte
+	from, to int
+	last     int // bytes that the last system call has brought
+}
+
+const (
+	smallIn = 2 << 10
+	bigIn   = 32 << 10
+)
+
+// take gives the next n bytes. They are good until the next call.
+func (c *streamConn) take(n int) ([]byte, error) {
+	for c.to-c.from < n {
+		if c.from == c.to {
+			c.from, c.to = 0, 0
+		}
+		if len(c.in) < n || len(c.in) == 0 {
+			size := smallIn
+			if n > size {
+				size = max(n, bigIn)
+			}
+			b := wire.Buffer(size)
+			b = b[:cap(b)]
+			c.to = copy(b, c.in[c.from:c.to])
+			c.from = 0
+			if c.in != nil {
+				wire.Release(c.in)
+			}
+			c.in = b
+		} else if len(c.in)-c.from < n {
+			c.to = copy(c.in, c.in[c.from:c.to])
+			c.from = 0
+		}
+		m, err := c.Conn.Read(c.in[c.to:])
+		if m > 0 {
+			c.to += m
+			c.last = m
+			continue // an error will be there again
+		}
+		if errors.Is(err, io.EOF) && c.to > c.from {
+			return nil, io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	b := c.in[c.from : c.from+n]
+	c.from += n
+	return b, nil
 }
 
 func (c *streamConn) most() int {
@@ -244,7 +296,9 @@ func (c *streamConn) most() int {
 func (c *streamConn) chunks(out, p []byte) []byte {
 	for len(p) > 0 {
 		n := min(len(p), c.most(), 32<<10)
-		out = c.w.seal(out, binary.BigEndian.AppendUint16(nil, uint16(n)))
+		at := len(out)
+		out = binary.BigEndian.AppendUint16(out, uint16(n))
+		out = c.w.seal(out[:at], out[at:])
 		out = c.w.seal(out, p[:n])
 		p = p[n:]
 	}
@@ -265,8 +319,13 @@ func (c *streamConn) Write(p []byte) (int, error) {
 			c.werr = err
 			return 0, err
 		}
-	} else if out = c.chunks(nil, p); len(out) == 0 {
+	} else if len(p) == 0 {
 		return 0, nil
+	} else {
+		pieces := (len(p)-1)/min(c.most(), 32<<10) + 1
+		b := wire.Buffer(len(p) + pieces*(2+2*c.w.Overhead()))
+		defer wire.Release(b)
+		out = c.chunks(b[:0], p)
 	}
 	if _, err := c.Conn.Write(out); err != nil {
 		c.werr = err
@@ -311,8 +370,8 @@ func (c *streamConn) first(p []byte) ([]byte, error) {
 }
 
 func (c *streamConn) piece(size int) ([]byte, error) {
-	b := make([]byte, size+c.r.Overhead())
-	if _, err := io.ReadFull(c.Conn, b); err != nil {
+	b, err := c.take(size + c.r.Overhead())
+	if err != nil {
 		return nil, err
 	}
 	return c.r.open(b)
@@ -326,8 +385,8 @@ func fresh(b []byte) error {
 }
 
 func (c *streamConn) begin() error {
-	salt := make([]byte, c.s.method.key)
-	if _, err := io.ReadFull(c.Conn, salt); err != nil {
+	salt, err := c.take(c.s.method.key)
+	if err != nil {
 		return err
 	}
 	a, err := c.s.session(salt)
@@ -368,6 +427,10 @@ func (c *streamConn) Read(p []byte) (int, error) {
 		}
 	}
 	for len(c.pending) == 0 {
+		if c.from == c.to && len(c.in) > smallIn && c.last < smallIn { // it will wait now
+			wire.Release(c.in)
+			c.in, c.from, c.to = nil, 0, 0
+		}
 		h, err := c.piece(2)
 		if err != nil {
 			return 0, err
