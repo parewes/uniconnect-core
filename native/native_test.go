@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -441,6 +442,9 @@ func TestThroughTheTunnel(t *testing.T) {
 		}
 		_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
 		n, from, err := pc.ReadFrom(b)
+		if err != nil && i == 3 && runtime.GOOS == "windows" { // there it is lost, not cut off
+			continue
+		}
 		if err != nil {
 			t.Fatalf("udp %d: %v", size, err)
 		}

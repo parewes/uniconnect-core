@@ -390,6 +390,10 @@ func (u *udpTable) read(o *origin, f *flow) {
 	for {
 		_ = f.pc.SetReadDeadline(time.Now().Add(f.idle))
 		n, from, err := f.pc.ReadFrom(b)
+		if tooLong(err) && len(b) == packetBuffer { // Windows calls that a mistake: this packet is lost, the next one is not
+			b = make([]byte, 64<<10)
+			continue
+		}
 		if err != nil {
 			var late net.Error
 			if errors.As(err, &late) && late.Timeout() {

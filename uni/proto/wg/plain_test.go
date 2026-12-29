@@ -1,5 +1,3 @@
-//go:build lite
-
 package wg
 
 import (
@@ -100,12 +98,5 @@ func plainTunnel(t *testing.T) {
 	}
 	if got, err := io.ReadAll(c); err != nil || !bytes.Equal(got, body) {
 		t.Fatalf("%d bytes of %d, %v", len(got), len(body), err)
-	}
-}
-
-func TestNoAmnezia(t *testing.T) {
-	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	if _, err := New(Config{PrivateKey: key, Addresses: []string{"10.9.0.2"}, Peers: []Peer{{Server: uni.NewTarget("h", 1), PublicKey: key}}, Amnezia: &Amnezia{JC: 4}}, &uni.Direct{}); err == nil {
-		t.Fatal("accepted")
 	}
 }

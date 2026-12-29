@@ -2,11 +2,13 @@ package importer
 
 import (
 	"encoding/base64"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/parewes/uniconnect-core/v2/uni"
 	"github.com/parewes/uniconnect-core/v2/uni/config"
 	"github.com/parewes/uniconnect-core/v2/uni/group"
 	"github.com/parewes/uniconnect-core/v2/uni/stream"
@@ -38,10 +40,8 @@ func builds(t *testing.T, r *Result) {
 	}
 	defer set.Close()
 	for _, s := range r.Servers {
-		if len(s.Unblock) > 0 { // not in the new engine yet
-			continue
-		}
-		if _, err := set.Outbound(s.ID); err != nil {
+		var elsewhere *uni.NotHereError // only in the full profile
+		if _, err := set.Outbound(s.ID); err != nil && !errors.As(err, &elsewhere) {
 			t.Errorf("%s: %v", s.ID, err)
 		}
 	}

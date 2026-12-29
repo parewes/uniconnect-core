@@ -13,7 +13,7 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -48,15 +48,14 @@ func tlsEcho(t *testing.T) net.Listener {
 //
 //	segment: looks only at the first TCP segment (one Read) and resets if it carries the blocked SNI;
 //	record:  reassembles the first TLS record and resets if the record carries the blocked SNI.
-func dpi(t *testing.T, mode string, backend string) (addr string, blocked *int) {
+func dpi(t *testing.T, mode string, backend string) (addr string, blocked *atomic.Int32) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	var mu sync.Mutex
-	n := 0
+	n := &atomic.Int32{}
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -88,15 +87,11 @@ func dpi(t *testing.T, mode string, backend string) (addr string, blocked *int) 
 						first = buf[:len(first)+m]
 					}
 					if bytes.Contains(first[5:need], []byte(blockedSNI)) {
-						mu.Lock()
-						n++
-						mu.Unlock()
+						n.Add(1)
 						return
 					}
 				} else if bytes.Contains(first, []byte(blockedSNI)) {
-					mu.Lock()
-					n++
-					mu.Unlock()
+					n.Add(1)
 					return
 				}
 				s, err := net.Dial("tcp", backend)
@@ -112,7 +107,7 @@ func dpi(t *testing.T, mode string, backend string) (addr string, blocked *int) 
 			}()
 		}
 	}()
-	return ln.Addr().String(), &n
+	return ln.Addr().String(), n
 }
 
 // handshake dials through the censor with an optional plan and checks the echo of a large payload.
@@ -145,7 +140,7 @@ func TestPresetsAgainstDPI(t *testing.T) {
 	segAddr, segBlocked := dpi(t, "segment", srv.Addr().String())
 	recAddr, _ := dpi(t, "record", srv.Addr().String())
 
-	if err := handshake(segAddr, nil); err == nil || *segBlocked == 0 {
+	if err := handshake(segAddr, nil); err == nil || segBlocked.Load() == 0 {
 		t.Fatal("the emulator must block a plain ClientHello")
 	}
 	if err := handshake(recAddr, nil); err == nil {

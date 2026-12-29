@@ -189,21 +189,14 @@ func TestTunnel(t *testing.T) {
 		}
 	})
 	t.Run("QUIC is refused at once", func(t *testing.T) {
-		pc, err := net.Dial("udp", "1.1.1.1:443")
+		// Go does not show such an answer of the network, other programs see it
+		script := `$u = New-Object Net.Sockets.UdpClient; $u.Client.ReceiveTimeout = 4000; $u.Connect('1.1.1.1', 443); $e = New-Object Net.IPEndPoint([Net.IPAddress]::Any, 0)
+$t = [Diagnostics.Stopwatch]::StartNew(); foreach ($i in 1..3) { try { [void]$u.Send([byte[]](1..20), 20); [void]$u.Receive([ref]$e) } catch { $x = $_.Exception.GetBaseException(); if ($x.ErrorCode -eq 10054) { "refused after $($t.ElapsedMilliseconds) ms"; exit 0 } } }; "error $($x.ErrorCode)"; exit 1`
+		out, err := exec.Command("powershell.exe", "-NoProfile", "-Command", script).CombinedOutput()
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("nobody says that it is refused: %v: %s", err, out)
 		}
-		defer pc.Close()
-		begun := time.Now()
-		_ = pc.SetDeadline(time.Now().Add(5 * time.Second))
-		for range 3 {
-			_, _ = pc.Write([]byte("hello"))
-			if _, err = pc.Read(make([]byte, 10)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
-				t.Logf("refused after %s: %v", time.Since(begun).Round(time.Millisecond), err)
-				return
-			}
-		}
-		t.Fatal("nobody says that it is refused: ", err)
+		t.Log(strings.TrimSpace(string(out)))
 	})
 	t.Run("another config on the fly", func(t *testing.T) {
 		conn, err := net.DialTimeout("tcp", "www.example.com:80", 10*time.Second)
