@@ -266,9 +266,11 @@ func loadOne(t *testing.T, name, path, dir, file string, inbounds map[string]int
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	open := 0
+	turn := make(chan struct{}, 40) // Windows refuses more than 200 that knock at once: that would be about the test, not about the core
 	for range 500 {
 		wg.Add(1)
 		go func() {
+			turn <- struct{}{}
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, site("vless-vision-reality")+"/wait", nil)
 			res, err := h.Do(req)
 			if err == nil {
@@ -279,6 +281,7 @@ func loadOne(t *testing.T, name, path, dir, file string, inbounds map[string]int
 					mu.Unlock()
 				}
 			}
+			<-turn
 			wg.Done()
 			<-ctx.Done()
 			if res != nil {
