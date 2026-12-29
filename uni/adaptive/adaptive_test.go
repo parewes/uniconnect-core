@@ -605,7 +605,9 @@ func (w *world) try(ctx context.Context, part, link string, test func(string, ui
 	network := map[string]string{Web: "tcp", Quic: "udp"}[part]
 	test(network, w.port)
 	proto := map[string]byte{"tcp": protoTCP, "udp": protoUDP}[network]
+	w.e.mu.Lock() // the other link of the same attempt may just be ending
 	t := w.e.tracked[trackKey{proto, w.port}]
+	w.e.mu.Unlock()
 	id := ""
 	if t.test != nil {
 		id = t.test.ID

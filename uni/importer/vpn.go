@@ -49,7 +49,20 @@ func singboxVPN(n *node, typ string, s *config.Server) (known bool, err error) {
 }
 
 func (r *Result) clashVPN(n *node, typ string, s *config.Server) (known bool, err error) {
-	if typ != "openvpn" {
+	switch typ {
+	case "openvpn":
+	case "openconnect": // these three are words of UniConnect Desktop, Clash itself has not got them
+		s.Protocol = config.OpenConnectProto
+		s.OpenConnect = &config.OpenConnect{Group: n.text("group"), Path: n.text("path"), MTU: n.whole("mtu")}
+		s.TLS = &config.TLS{ServerName: n.text("servername", "sni"), Insecure: n.yes("skip-cert-verify"), Fingerprint: n.text("client-fingerprint")}
+		s.TLS.Pins, err = pins(n.list("fingerprint"))
+		return true, err
+	case "ikev2", "l2tp":
+		s.Protocol = typ
+		s.IPsec = &config.IPsec{PSK: n.text("psk"), Cert: n.text("cert"), Key: n.text("key"), CA: n.text("ca"), LocalID: n.text("local-id"), RemoteID: n.text("remote-id"),
+			Insecure: n.yes("skip-cert-verify"), MTU: n.whole("mtu")}
+		return true, nil
+	default:
 		return false, nil
 	}
 	s.Protocol = config.OpenVPNProto
@@ -82,6 +95,12 @@ func linkVPN(scheme string, u *url.URL, q url.Values, s *config.Server) (known b
 		return false
 	}
 	s.Username, s.Password = u.User.Username(), password
+	if s.Port == 0 {
+		s.Port = map[string]uint16{config.OpenConnectProto: 443}[s.Protocol]
+		if s.IPsec != nil {
+			s.Port = 500
+		}
+	}
 	return true
 }
 

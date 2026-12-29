@@ -218,7 +218,12 @@ func (l *vpnLab) openvpn() (list []vpnCase) {
 	_ = os.Chmod(l.dir, 0o755)
 	static := l.run("openvpn", "--genkey", "secret", "/dev/stdout")
 	l.run("openvpn", "--genkey", "tls-crypt-v2-server", filepath.Join(l.dir, "v2.key"))
-	v2 := l.run("openvpn", "--tls-crypt-v2", filepath.Join(l.dir, "v2.key"), "--genkey", "tls-crypt-v2-client", "/dev/stdout")
+	l.run("openvpn", "--tls-crypt-v2", filepath.Join(l.dir, "v2.key"), "--genkey", "tls-crypt-v2-client", filepath.Join(l.dir, "v2-client.key"))
+	client, err := os.ReadFile(filepath.Join(l.dir, "v2-client.key"))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	v2 := string(client)
 	common := "dev-type tun\ntopology subnet\ndh none\nkeepalive 5 30\npersist-tun\nverb 3\nca " + l.dir + "/ca.pem\ncert " + l.dir + "/server.pem\nkey " + l.dir + "/server.key\nlocal " + vpnServer + "\n"
 	password := "verify-client-cert none\nusername-as-common-name\nscript-security 2\nauth-user-pass-verify " + login + " via-file\n"
 	l.file("static.key", static)

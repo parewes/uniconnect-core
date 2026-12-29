@@ -26,7 +26,7 @@ func TestMSCHAP(t *testing.T) {
 	if m.check([]byte("S=407A5589115FD0D6209F510FE9C04566932CDA57")) == nil {
 		t.Error("a server that does not know the password")
 	}
-	if k := m.key(); len(k) != 64 || hex.EncodeToString(k[:16]) != "8b7cdc149b993a1ba118cb153f56dccb" {
+	if k := m.key(); len(k) != 64 || hex.EncodeToString(k[16:32]) != "8b7cdc149b993a1ba118cb153f56dccb" { // what the server sends with
 		t.Errorf("%x", k)
 	}
 }
