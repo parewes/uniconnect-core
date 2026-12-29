@@ -417,6 +417,7 @@ func TestVPNs(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Cleanup(func() {
 				if t.Failed() {
+					time.Sleep(time.Second) // the last words are on their way
 					t.Logf("%s:\n%s", c.log, l.log(c.log, 45))
 					if c.more != "" {
 						ppp, _ := os.ReadFile(l.dir + "/ppp.log")

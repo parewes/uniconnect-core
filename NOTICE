@@ -33,6 +33,17 @@ files concerned name the source at the top.
 * simple-obfs, v2ray-plugin and gost-plugin
   The formats of these plugins of Shadowsocks.
 
+* dnstt by David Fifield, https://www.bamsoftware.com/software/dnstt/, public domain (CC0)
+  The client of the DNS tunnel (uni/proto/dnstt). Its Noise layer and queue are used as a library.
+
+OpenVPN, OpenConnect, IKEv2/IPsec and L2TP (uni/proto/openvpn, openconnect, ipsec) are written after the open descriptions of these
+protocols (RFC 2661, 2759, 3079, 3947, 7296 and others, the documentation of OpenVPN and the draft of OpenConnect), without code of others.
+Cisco and AnyConnect are names of Cisco Systems; this project has no connection with it.
+
+The TCP/IP stack is gVisor, https://gvisor.dev, Apache-2.0. The library of WireGuard is amneziawg-go,
+https://github.com/amnezia-vpn/amneziawg-go, MIT. The tunnel interface of Windows is Wintun by WireGuard LLC,
+https://www.wintun.net: its signed file is inside of the program under its own license, see native/wintun/README.md.
+
 The bypass of blocking (uni/adaptive) is written anew, without code of others. Its ideas and many numbers come from
 
 * zapret, https://github.com/bol-van/zapret, MIT
@@ -41,7 +52,6 @@ The bypass of blocking (uni/adaptive) is written anew, without code of others. I
 On Windows it uses the driver WinDivert by basil00, https://github.com/basil00/WinDivert, LGPL-3.0 or GPL-2.0. The driver is
 not part of this repository.
 
-Parts outside uni/ that existed before keep the notices they have; dnsttout is adapted from dnstt by David Fifield (public
-domain).
+sing-box, Xray-core and mihomo themselves are not in the program. The tests use them as servers (interop/, a module of its own).
 
-Libraries are listed in go.mod with their own licenses.
+Libraries, their licenses and what they are for: docs/DEPENDENCIES.md.

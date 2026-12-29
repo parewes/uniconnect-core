@@ -95,7 +95,7 @@ jobs:
         run: |
           eval "$TELL"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends openvpn ocserv strongswan strongswan-starter libcharon-extra-plugins libstrongswan-extra-plugins libstrongswan-standard-plugins xl2tpd ppp iptables > apt.log 2>&1 || { tail -n 30 apt.log; echo "::error title=apt::$(tail -n 12 apt.log | esc)"; exit 1; }
+          sudo apt-get install -y --no-install-recommends openvpn ocserv strongswan strongswan-starter libcharon-extra-plugins libcharon-extauth-plugins libstrongswan-extra-plugins libstrongswan-standard-plugins xl2tpd ppp iptables > apt.log 2>&1 || { tail -n 30 apt.log; echo "::error title=apt::$(tail -n 12 apt.log | esc)"; exit 1; }
           for s in openvpn ocserv ocserv.socket strongswan-starter xl2tpd; do sudo systemctl stop $s 2> /dev/null || true; done
           for m in tun esp4 xfrm_user xfrm4_tunnel l2tp_ppp ppp_async; do sudo modprobe $m 2> /dev/null || echo "no module $m"; done
           sudo aa-teardown 2> /dev/null || true
@@ -184,7 +184,7 @@ jobs:
           bash scripts/build.sh dist "$(go env GOOS)/$(go env GOARCH)"
           (cd before && CGO_ENABLED=0 go build -trimpath -tags "$(cat BUILD_TAGS)" -ldflags "$(cat BUILD_LDFLAGS)" -o "../dist/before$ext" .)
           here=$PWD; [ "$RUNNER_OS" = Windows ] && here=$(cygpath -m "$PWD")
-          one() { echo "$here/dist/$(cd dist && ls uniconnect-core-$1-*)"; }
+          one() { echo "$here/dist/$(ls "$here/dist" | grep "^uniconnect-core-$1-")"; }
           bad=0
           (cd interop && LOAD="Lite=$(one lite);Lite Adaptive=$(one adaptive);Full=$(one full);прежнее ядро=$here/dist/before$ext" LOAD_OUT="$here/load.md" \
             go test -tags "$(cat BUILD_TAGS),full,load" -ldflags=-checklinkname=0 -count=1 -timeout 40m -v -run '^TestLoad$' ./unicore) > load.log 2>&1 || bad=1

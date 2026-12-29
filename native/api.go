@@ -744,6 +744,14 @@ func (a *apiServer) explain(w http.ResponseWriter, r *http.Request) {
 		}
 		x.IP = ip.Unmap()
 	}
+	if s := q.Get("source"); s != "" {
+		from, err := netip.ParseAddr(s)
+		if err != nil {
+			fail(w, http.StatusBadRequest, "bad source")
+			return
+		}
+		x.Source = from.Unmap()
+	}
 	out, err := a.c.Explain(x)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())

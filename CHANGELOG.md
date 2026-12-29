@@ -1,15 +1,33 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 — not released yet, branch `native-2.1`
 
-* `unblock` outbound, `balance` group and the `probe` command (used by UniConnect 2.0).
-* An engine of our own (package `uni`): VLESS, VMess, Trojan, Shadowsocks, SOCKS, HTTP, Hysteria 2, TUIC, WireGuard, AmneziaWG, AnyTLS,
-  SSH, Snell, ShadowsocksR, ShadowTLS, Mieru, Sudoku, NaiveProxy, TrustTunnel, Hysteria 1, the relay of gost and the plugins obfs,
-  v2ray-plugin, gost-plugin, shadow-tls and restls of Shadowsocks. Also VLESS Encryption, mKCP, XHTTP over HTTP/3 and ECH,
-  multiplexing (h2mux, smux, yamux, mux.cool), the HTTP header of TCP, balancers and chains of Xray.
-  Servers run on it if everything they use has been tested; `engines` shows which do, `--old-engines` switches it off.
-* Configs of version 3: services, rules, DNS profiles; commands `services` and `explain`.
-* `adaptive` in configs of version 3: chosen services get through blocking by name without a server; command `adapt`.
+The core is an engine of its own. sing-box, Xray-core and mihomo are gone from the program: no code, no files, no way back to them.
+
+**Three profiles** instead of one file: Core Lite, Core Lite Adaptive, Core Full. A program for Windows x64 takes 19 to 25 MiB
+instead of 109.
+
+**New**
+- A tunnel of our own (Wintun in Windows, TUN in Linux) on the TCP/IP stack of gVisor, with routes, DNS and the protection against
+  leaks in Windows.
+- Rules of UniConnect Desktop (the syntax of sing-box) and configs of version 3, decided by one engine. Every decision has a reason:
+  `explain`, the list of connections, the log.
+- Rules by program also for connections through a proxy, in Windows and Linux, and by the machine that has sent the packet (`source`).
+- `adaptive`: services open without a server. The core finds a way by itself, keeps it for every network and makes new ways if the
+  ready ones do not help. Windows (WinDivert) and Linux (NFQUEUE).
+- OpenVPN, OpenConnect, IKEv2/IPsec and L2TP/IPsec in Core Full, all without a network adapter of their own.
+- HTTP API with counters for VPN, direct and local traffic apart, `measure`, `explain`, `adaptive`.
+- Another config without stopping the tunnel; connections whose way has not changed go on.
+- `import` of links, subscriptions (Clash, Xray, sing-box, base64) and `.ovpn` files.
+- Builds that can be repeated byte by byte, and a check that no engine of others is inside.
+
+**Gone**
+- Package `unicore` and the flag `--old-engines`. The library is `native` now, see docs/SDK.md. The old code lives in `interop/`, only
+  for tests.
+- Protocols that only the old engines had: MASQUE, ShadowQUIC, kcptun, Tor, Tailscale, ZeroTier, EasyTier, XDRIVE. A server that needs
+  them is an error with this reason.
+- NaiveProxy with the network library of Chrome in the Windows build: our own client works everywhere now.
+- Builds for macOS and MIPS: nobody tests them.
 
 ## v2.0.0 — 2026-12-02
 
