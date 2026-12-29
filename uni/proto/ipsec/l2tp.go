@@ -415,6 +415,7 @@ const (
 	chapMSv2     = 0x81
 	mostReceive  = 1400
 	pppPatience  = 3 * time.Second
+	pppFirst     = 300 * time.Millisecond // a server that is only starting this part does not hear the first words
 	addressOfPPP = 3
 )
 
@@ -438,7 +439,8 @@ func (c *call) propose() {
 
 // negotiate goes on until there is an address.
 func (c *call) negotiate(ctx context.Context) error {
-	again := time.NewTicker(pppPatience)
+	wait := pppFirst
+	again := time.NewTimer(wait)
 	defer again.Stop()
 	c.propose()
 	for !(c.ipOurs && c.ipIs) {
@@ -448,7 +450,10 @@ func (c *call) negotiate(ctx context.Context) error {
 				return err
 			}
 		case <-again.C:
+			c.id-- // the same words once more: an answer to either of them will do
 			c.propose()
+			wait = min(2*wait, pppPatience)
+			again.Reset(wait)
 		case <-c.done:
 			return c.err
 		case <-ctx.Done():

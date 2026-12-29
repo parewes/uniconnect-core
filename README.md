@@ -113,7 +113,8 @@ go build -tags lite ./cmd/uniconnect-core         # or one: lite, full, no tag i
 go test ./native ./uni/... ./unblock ./subscription ./cmd/...
 ```
 
-The same commit gives the same bytes: the script fixes the version of Go, and GitHub Actions builds everything twice and compares.
+The same commit gives the same bytes: the script fixes the version of Go, and GitHub Actions builds the programs for Windows x64 and Linux
+ARM64 twice and compares.
 `scripts/audit.sh` stops the build if an engine of somebody else is in a program.
 What the core consists of and why: [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md). How it is made:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). What is tested and what is not: [docs/STATUS.md](docs/STATUS.md).
