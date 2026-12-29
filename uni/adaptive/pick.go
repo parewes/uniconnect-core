@@ -48,6 +48,8 @@ type Env struct {
 	Network func() string
 	// Control are links nobody blocks: if they do not open either, there is no internet.
 	Control []string
+	// Offline is called when not even Control opens: it may be the module itself that is in the way.
+	Offline func()
 	Log     func(string)
 }
 
@@ -59,6 +61,7 @@ const (
 	StateNothing = "nothing" // nothing has helped
 	StateOffline = "offline" // there is no internet
 	StateSet     = "set"     // chosen without a check: a call cannot be checked without a call
+	StateReady   = "ready"   // cannot be checked, and nothing has failed: packets are left alone until connections begin to fail
 )
 
 // Result of the search for one part of a service.
@@ -158,6 +161,9 @@ func (p *Picker) Enter() {
 		s := p.services[id]
 		for _, part := range s.parts() {
 			how, _ := p.store.get(network, id, part)
+			if len(s.Probes) == 0 && part != Voice { // see blind
+				how = ""
+			}
 			p.engine.Set(id, part, findOwn(p.strategies(part), how))
 		}
 		p.mu.Lock()
@@ -301,6 +307,9 @@ func (p *Picker) search(ctx context.Context, s *picked, asked bool) (Status, err
 		p.mu.Unlock()
 		p.env.Log("adaptive: " + s.ID + ", " + part + ": " + r.String())
 		if offline = r.State == StateOffline; offline {
+			if p.env.Offline != nil {
+				p.env.Offline()
+			}
 			break
 		}
 	}
@@ -329,6 +338,8 @@ func (r Result) String() string {
 		return "there is no internet, the search is put off: " + r.Error
 	case StateSet:
 		return r.Strategy + " (" + r.Name + "), cannot be checked"
+	case StateReady:
+		return "cannot be checked, nothing is changed until connections fail"
 	}
 	return fmt.Sprintf("nothing has helped, attempts: %d; perhaps it is blocked by addresses: %s", r.Attempts, r.Error)
 }
@@ -478,9 +489,14 @@ func (p *Picker) part(ctx context.Context, network string, s *Service, part stri
 	return r
 }
 
-// blind chooses for a service that has no links to check, a game for example: what has helped other services most, and the next
-// one if its connections fail or the owner asks for another.
+// blind chooses for a service that has no links to check, a game for example. As long as its connections work, its packets are left
+// alone: it may not be blocked at all. When they fail, or the owner asks, it gets what has worked for it here or has helped other
+// services most, and then the next one.
 func (p *Picker) blind(network string, s *Service, part string, next bool) Result {
+	if !next {
+		p.engine.Set(s.ID, part, nil)
+		return Result{State: StateReady}
+	}
 	var order []*Strategy
 	for _, how := range p.strategies(part) {
 		if !how.Refuse {
@@ -494,15 +510,17 @@ func (p *Picker) blind(network string, s *Service, part string, next bool) Resul
 	slices.SortStableFunc(order, func(a, b *Strategy) int { return p.store.wins(b.ID) - p.store.wins(a.ID) })
 	id, known := p.store.get(network, s.ID, part)
 	at := slices.IndexFunc(order, func(how *Strategy) bool { return how.ID == id })
-	if known = known && at >= 0; !known {
+	known = known && at >= 0
+	if now := p.engine.Strategy(s.ID, part); now != nil { // it is in use and does not help
+		at = (slices.IndexFunc(order, func(how *Strategy) bool { return how.ID == now.ID }) + 1) % len(order)
+		known = false
+	} else if !known {
 		at = 0
-	} else if next {
-		at = (at + 1) % len(order)
 	}
 	how := order[at]
 	p.engine.Set(s.ID, part, how)
 	p.store.put(network, s.ID, part, how.ID)
-	return Result{State: StateSet, Strategy: how.ID, Name: how.Name, Known: known && !next}
+	return Result{State: StateSet, Strategy: how.ID, Name: how.Name, Known: known}
 }
 
 var errUnfit = errors.New("adaptive: the strategy does not suit this machine")

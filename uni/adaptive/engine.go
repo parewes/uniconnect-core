@@ -10,6 +10,7 @@ package adaptive
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/netip"
 	"sync"
 	"time"
@@ -162,6 +163,7 @@ func (e *Engine) Forget(network string, port uint16) {
 // Run works until the wire is closed.
 func (e *Engine) Run(w Wire) error {
 	b := make([]byte, 0xffff+40)
+	lost := 0
 	for {
 		n, tag, err := w.Read(b)
 		if err != nil {
@@ -175,9 +177,23 @@ func (e *Engine) Run(w Wire) error {
 		}
 		if errors.Is(err, errClosed) {
 			return err
-		} // any other: this packet is lost, as it happens to packets
+		}
+		if err == nil {
+			lost = 0
+			continue
+		}
+		// one packet is lost, as it happens to packets; but if none gets back on its way, it is we who cut the connections
+		if lost++; lost >= maxLost {
+			return fmt.Errorf("%w: %w", ErrLost, err)
+		}
 	}
 }
+
+// maxLost is how many packets in a row may fail to go on before the module is given up.
+const maxLost = 30
+
+// ErrLost: what is caught does not get back on its way.
+var ErrLost = errors.New("adaptive: packets that are caught do not go on")
 
 var errClosed = errors.New("adaptive: closed")
 

@@ -7,6 +7,12 @@ The core is an engine of its own. sing-box, Xray-core and mihomo are gone from t
 **Three profiles** instead of one file: Core Lite, Core Lite Adaptive, Core Full. A program for Windows x64 takes 19 to 25 MiB
 instead of 109.
 
+**The adaptive module does not get in the way** (after a failure on a real computer, 2026-12-29: with the module on, nothing that was opened
+directly on ports 80 and 443 got through)
+- It looks whether ordinary sites open with it. When they open only without it, it switches itself off and says so.
+- It is given up when the packets it has caught cannot be put back, instead of losing them in silence.
+- Services without links to check (games) are left alone until their connections begin to fail.
+
 **New**
 - A tunnel of our own (Wintun in Windows, TUN in Linux) on the TCP/IP stack of gVisor, with routes, DNS and the protection against
   leaks in Windows.

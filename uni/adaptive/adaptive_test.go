@@ -854,32 +854,87 @@ func TestProber(t *testing.T) {
 	}
 }
 
-// A game has no links to check: it gets what has helped others, and the next one when its connections fail.
+// A game has no links to check: it is left alone while it works, gets what has helped others when its connections fail, and then the
+// next one.
 func TestBlind(t *testing.T) {
 	w := &world{opens: func(_, _, _, s string) bool { return s == "overlap" }}
+	path := filepath.Join(t.TempDir(), "a.json")
 	game := Service{ID: "game"}
-	p := search(t, w, filepath.Join(t.TempDir(), "a.json"), game)
+	p := search(t, w, path, game)
 	p.store.win("overlap")
-	first := pick(t, p, "game")[Web]
-	if first.State != StateSet || first.Strategy == "" || first.Attempts != 0 {
-		t.Fatalf("%+v", first)
-	}
 	now := func() string {
 		if how := w.e.Strategy("game", Web); how != nil {
 			return how.ID
 		}
 		return ""
 	}
-	before := now()
-	for range defaults.Failures {
-		p.Report("game", false)
-	}
-	for end := time.Now().Add(5 * time.Second); now() == before; time.Sleep(5 * time.Millisecond) {
+	p.Enter()
+	for end := time.Now().Add(5 * time.Second); p.Status()[0].Parts[Web].State != StateReady; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatalf("%s stays although nothing opens", before)
+			t.Fatalf("%+v", p.Status())
 		}
 	}
-	if how := w.e.Strategy("game", Web); how.Refuse {
-		t.Errorf("%+v", how)
+	if now() != "" {
+		t.Fatalf("%s although nothing fails", now())
+	}
+	for _, want := range []string{"overlap", "fake-old"} {
+		before := now()
+		for range defaults.Failures {
+			p.Report("game", false)
+		}
+		for end := time.Now().Add(5 * time.Second); now() == before; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%q stays although nothing opens", before)
+			}
+		}
+		if now() != want {
+			t.Errorf("%s, not %s", now(), want)
+		}
+		for end := time.Now().Add(5 * time.Second); p.Status()[0].Searching && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		}
+	}
+	// after a restart it is left alone again, and what was the last goes first
+	p.Enter()
+	for end := time.Now().Add(5 * time.Second); p.Status()[0].Parts[Web].State != StateReady && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	for end := time.Now().Add(5 * time.Second); p.Status()[0].Searching && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	if now() != "" {
+		t.Errorf("%s is set at once", now())
+	}
+	if r := pick(t, p, "game")[Web]; r.State != StateSet || r.Strategy != "fake-old" || !r.Known {
+		t.Errorf("%+v", r)
+	}
+}
+
+// brokenWire takes nothing back.
+type brokenWire struct {
+	fail func(n int) bool
+	n    int
+}
+
+func (w *brokenWire) Read(b []byte) (int, any, error) {
+	if w.n++; w.n > 1000 {
+		return 0, nil, errClosed
+	}
+	return copy(b, make([]byte, 40)), nil, nil
+}
+func (w *brokenWire) Pass([]byte, any, bool) error {
+	if w.fail(w.n) {
+		return errors.New("the driver does not take it")
+	}
+	return nil
+}
+func (w *brokenWire) Replace([][]byte, any) error { return nil }
+func (w *brokenWire) Close() error                { return nil }
+
+func TestLostPackets(t *testing.T) {
+	w := &brokenWire{fail: func(int) bool { return true }}
+	if err := NewEngine().Run(w); !errors.Is(err, ErrLost) || w.n != maxLost {
+		t.Errorf("%v after %d packets", err, w.n)
+	}
+	w = &brokenWire{fail: func(n int) bool { return n%maxLost != 0 }} // some get through: this is only a bad network
+	if err := NewEngine().Run(w); !errors.Is(err, errClosed) || w.n != 1001 {
+		t.Errorf("%v after %d packets", err, w.n)
 	}
 }

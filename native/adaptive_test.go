@@ -5,6 +5,7 @@ package native
 import (
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ func TestAdaptiveAlone(t *testing.T) {
 	}
 	defer c.Close()
 	opened := 0
+	c.guard.opens = func(*guarded, []string) bool { return true }
 	c.guard.openWire = func(adaptive.WireOptions) (adaptive.Wire, error) {
 		opened++
 		return &quietWire{make(chan struct{})}, nil
@@ -48,7 +50,7 @@ func TestAdaptiveAlone(t *testing.T) {
 			s := status()
 			ready := s.On && len(s.Services) == services
 			for _, x := range s.Services {
-				ready = ready && x.Parts[adaptive.Web].State == adaptive.StateSet
+				ready = ready && x.Parts[adaptive.Web].State == adaptive.StateReady
 			}
 			if ready {
 				return
@@ -75,4 +77,57 @@ func TestAdaptiveAlone(t *testing.T) {
 	if s := status(); s.On || s.Problem != "" {
 		t.Errorf("%+v", s)
 	}
+}
+
+// What a driver or a firewall may do to us: everything that is caught is lost. The module has to notice it and step aside by itself.
+func TestAdaptiveInTheWay(t *testing.T) {
+	config := func(more string) []byte {
+		return []byte(`{"version": 3, "log": {"level": "error"}, "default": "direct", "adaptive": {"services": ["game"], "define": [{"id": "game", "name": "Game` + more + `", "apps": ["game.exe"]}]}}`)
+	}
+	start := func(opens func(caught bool) bool) (*Core, *atomic.Int32) {
+		c, err := New(Options{Config: config(""), Memory: MemoryOptions{Keep: true}, Dir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		opened := &atomic.Int32{}
+		c.guard.openWire = func(adaptive.WireOptions) (adaptive.Wire, error) {
+			opened.Add(1)
+			return &quietWire{make(chan struct{})}, nil
+		}
+		c.guard.opens = func(x *guarded, _ []string) bool { return opens(c.guard.running() == x) }
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return c, opened
+	}
+	until := func(c *Core, what string, ok func(AdaptiveStatus) bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !ok(c.Adaptive().(AdaptiveStatus)); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: %+v", what, c.Adaptive())
+			}
+		}
+	}
+
+	c, opened := start(func(caught bool) bool { return !caught })
+	until(c, "it cuts the connections", func(s AdaptiveStatus) bool { return !s.On && s.Problem == inTheWay })
+	if err := c.Reload(config("")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if s := c.Adaptive().(AdaptiveStatus); s.On || s.Problem != inTheWay || opened.Load() != 1 {
+		t.Errorf("a change elsewhere switches it on again: %+v, opened %d times", s, opened.Load())
+	}
+	if err := c.Reload(config(" 2")); err != nil { // the owner has changed something about it: once more
+		t.Fatal(err)
+	}
+	until(c, "tried again", func(s AdaptiveStatus) bool { return opened.Load() == 2 && !s.On && s.Problem == inTheWay })
+
+	c, _ = start(func(bool) bool { return true })
+	until(c, "everything works", func(s AdaptiveStatus) bool {
+		return s.On && s.Problem == "" && len(s.Services) == 1 && s.Services[0].Parts[adaptive.Web].State == adaptive.StateReady
+	})
+	c, _ = start(func(bool) bool { return false })
+	until(c, "no internet is not its fault", func(s AdaptiveStatus) bool { return !s.On && s.Problem != "" && s.Problem != inTheWay })
 }

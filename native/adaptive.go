@@ -178,8 +178,11 @@ type guard struct {
 	closed  bool
 	on      *guarded
 	problem string
+	lossy   bool // it has been in the way: off until the owner changes something
+	again   *time.Timer
 	key     string
-	state   atomic.Pointer[state] // the rules in force
+	opens   func(x *guarded, links []string) bool // a test puts its own
+	state   atomic.Pointer[state]                 // the rules in force
 }
 
 type guarded struct {
@@ -188,6 +191,9 @@ type guarded struct {
 	wire    adaptive.Wire
 	network atomic.Value // string
 	update  *time.Timer
+
+	try       func(ctx context.Context, part, link string, test func(string, uint16)) error
+	verifying sync.Mutex
 }
 
 func newGuard(c *Core) *guard { return &guard{c: c, openWire: adaptive.OpenWire} }
@@ -203,16 +209,16 @@ func (g *guard) use(s *state) {
 	if s.adaptive == nil {
 		g.state.Store(nil)
 		g.stop()
-		g.key, g.problem = "", ""
+		g.key, g.problem, g.lossy = "", "", false
 		return
 	}
 	g.state.Store(s)
 	raw, _ := json.Marshal(s.adaptive.options)
-	if g.on != nil && g.key == string(raw) {
+	if (g.on != nil || g.lossy) && g.key == string(raw) {
 		return // only the rules around it are new
 	}
 	g.stop()
-	g.key, g.problem = string(raw), ""
+	g.key, g.problem, g.lossy = string(raw), "", false
 	if err := g.start(s); err != nil {
 		g.problem = err.Error()
 		g.c.log.warn(err, "; everything else works")
@@ -248,24 +254,105 @@ func (g *guard) start(s *state) error {
 	if links := o.Probes[control]; len(links) > 0 {
 		open = links
 	}
+	x.try = prober.Try
 	x.picker = adaptive.NewPicker(x.engine, adaptive.Env{Try: prober.Try, Network: func() string { return x.network.Load().(string) }, Control: open,
-		Log: func(s string) { g.c.log.info(s) }}, adaptive.OpenStore(g.inDir(o.State)), s.adaptive.services, g.limits)
+		Offline: func() { go g.verify(x, open) }, Log: func(s string) { g.c.log.info(s) }}, adaptive.OpenStore(g.inDir(o.State)), s.adaptive.services, g.limits)
 	go func() {
 		err := x.engine.Run(x.wire)
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if g.on == x { // nobody has stopped it
 			g.problem = "adaptive: packets are not caught any more: " + err.Error()
+			g.lossy = errors.Is(err, adaptive.ErrLost)
 			g.c.log.warn(g.problem)
 			g.stop()
 		}
 	}()
 	g.on = x
-	x.picker.Enter()
+	go func() { // first whether ordinary connections still work with the module in between
+		if g.verify(x, open) {
+			x.picker.Enter()
+		}
+	}()
 	return nil
 }
 
+const (
+	inTheWay   = "adaptive: sites opened directly do not open while the module works, and open without it: it is switched off"
+	verifyTime = 5 * time.Second
+	verifyRest = 30 * time.Second
+)
+
+// verify makes sure that the module does not cut the connections it has nothing to do with. If links that nobody blocks do not
+// open, the module steps aside and they are tried without it: when they open then, it is the module that is in the way (a driver,
+// a firewall that does not let its packets out), and it stays off. When they do not, there is no internet, and it comes back later.
+func (g *guard) verify(x *guarded, links []string) bool {
+	x.verifying.Lock()
+	defer x.verifying.Unlock()
+	works := g.opens
+	if works == nil {
+		works = g.open
+	}
+	if g.running() != x {
+		return false
+	}
+	if works(x, links) {
+		return true
+	}
+	g.mu.Lock()
+	if g.on != x {
+		g.mu.Unlock()
+		return false
+	}
+	g.stop()
+	g.mu.Unlock()
+	alone := works(x, links)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed || g.on != nil || g.state.Load() == nil {
+		return false
+	}
+	if alone {
+		g.problem, g.lossy = inTheWay, true
+		g.c.log.warn(g.problem)
+		return false
+	}
+	g.problem = "adaptive: there is no internet, the module waits"
+	key := g.key
+	g.again = time.AfterFunc(verifyRest, func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if s := g.state.Load(); s != nil && !g.closed && g.on == nil && g.key == key {
+			g.problem = ""
+			if err := g.start(s); err != nil {
+				g.problem = err.Error()
+			}
+		}
+	})
+	return false
+}
+
+// open says whether any of the links opens directly, with no strategy.
+func (g *guard) open(x *guarded, links []string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), verifyTime)
+	defer cancel()
+	done := make(chan bool, len(links))
+	for _, link := range links {
+		go func() { done <- x.try(ctx, adaptive.Web, link, func(string, uint16) {}) == nil }()
+	}
+	for range links {
+		if <-done {
+			return true
+		}
+	}
+	return len(links) == 0
+}
+
 func (g *guard) stop() {
+	if g.again != nil {
+		g.again.Stop()
+		g.again = nil
+	}
 	x := g.on
 	if x == nil {
 		return
