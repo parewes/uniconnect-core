@@ -40,9 +40,11 @@ import (
 )
 
 const (
-	vpnServer = "10.200.0.2"
-	vpnSite   = "10.201.0.1"
-	vpnPass   = "p@ss word"
+	vpnServer  = "10.200.0.2"
+	vpnServer3 = "10.200.0.3"
+	vpnServer4 = "10.200.0.4"
+	vpnSite    = "10.201.0.1"
+	vpnPass    = "p@ss word"
 )
 
 // TestVPNSite is not a test: it is the site, started inside of the network of the servers.
@@ -204,7 +206,9 @@ func (l *vpnLab) network() {
 	l.run("ip", "link", "set", "vpnhost", "up")
 	in := func(args ...string) { l.run("ip", append([]string{"netns", "exec", "vpn"}, args...)...) }
 	in("ip", "link", "set", "lo", "up")
-	in("ip", "addr", "add", vpnServer+"/24", "dev", "eth0")
+	for _, a := range []string{vpnServer, vpnServer3, vpnServer4} { // strongSwan chooses the ciphers by the address, before it knows who comes
+		in("ip", "addr", "add", a+"/24", "dev", "eth0")
+	}
 	in("ip", "link", "set", "eth0", "up")
 	in("ip", "addr", "add", vpnSite+"/32", "dev", "lo")
 	in("ip", "route", "add", "default", "via", "10.200.0.1") // servers want to have one
@@ -302,6 +306,7 @@ conn psk
 	rekeyfuzz=0%
 	ikelifetime=60s
 conn eap
+	left=10.200.0.3
 	keyexchange=ikev2
 	leftauth=pubkey
 	leftcert=server.pem
@@ -315,6 +320,7 @@ conn eap
 	ike=aes256gcm16-prfsha256-curve25519!
 	esp=aes256gcm16!
 conn cert
+	left=10.200.0.4
 	keyexchange=ikev2
 	leftauth=pubkey
 	leftcert=server.pem
@@ -355,8 +361,8 @@ length bit = yes
 `))
 	return []vpnCase{
 		{name: "ikev2, a shared key, new keys on the way", log: "strongswan", long: true, wrong: true, server: Server{Protocol: IKEv2Proto, Address: vpnServer, IPsec: &IPsec{PSK: "shared secret", LocalID: "psk@test"}}},
-		{name: "ikev2, a name and a password", log: "strongswan", wrong: true, server: Server{Protocol: IKEv2Proto, Address: vpnServer, Username: "user", Password: vpnPass, IPsec: &IPsec{CA: l.ca, RemoteID: "vpn.test"}}},
-		{name: "ikev2, a certificate", log: "strongswan", server: Server{Protocol: IKEv2Proto, Address: vpnServer, IPsec: &IPsec{CA: l.ca, RemoteID: "vpn.test", Cert: l.user, Key: l.userKey}}},
+		{name: "ikev2, a name and a password", log: "strongswan", wrong: true, server: Server{Protocol: IKEv2Proto, Address: vpnServer3, Username: "user", Password: vpnPass, IPsec: &IPsec{CA: l.ca, RemoteID: "vpn.test"}}},
+		{name: "ikev2, a certificate", log: "strongswan", server: Server{Protocol: IKEv2Proto, Address: vpnServer4, IPsec: &IPsec{CA: l.ca, RemoteID: "vpn.test", Cert: l.user, Key: l.userKey}}},
 		{name: "l2tp", log: "strongswan", more: "xl2tpd", wrong: true, server: Server{Protocol: L2TPProto, Address: vpnServer, Username: "user", Password: vpnPass, IPsec: &IPsec{PSK: "shared secret"}}},
 	}
 }
@@ -399,11 +405,6 @@ func TestVPNs(t *testing.T) {
 	l.serve("site", []string{"VPN_SITE=1"}, os.Args[0], "-test.run=^TestVPNSite$")
 	cases := append(append(l.openvpn(), l.ocserv()...), l.strongswan()...)
 	time.Sleep(4 * time.Second)
-	for _, line := range strings.Split(l.log("strongswan", 10000), "\n") {
-		if strings.Contains(line, "CFG") || strings.Contains(line, "fail") || strings.Contains(line, "LIB") {
-			t.Log("strongswan: ", line)
-		}
-	}
 	want := sha256.New()
 	block := make([]byte, 64<<10)
 	for i := range block {

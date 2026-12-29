@@ -4,6 +4,7 @@ name: native
 on:
   push:
     branches: [native-2.1]
+  workflow_dispatch:
 permissions:
   contents: read
 env:
@@ -152,4 +153,49 @@ jobs:
         with:
           name: uniconnect-core
           path: dist
+          retention-days: 30
+
+  # What the programs cost, next to the core before (three engines in one). Only when the message of the commit asks for it.
+  measure:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[measure]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: own-engine
+          path: before
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: interop/go.mod
+          cache-dependency-path: interop/go.sum
+      - name: Measure
+        run: |
+          eval "$TELL"
+          ext=; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          bash scripts/build.sh dist "$(go env GOOS)/$(go env GOARCH)"
+          (cd before && CGO_ENABLED=0 go build -trimpath -tags "$(cat BUILD_TAGS)" -ldflags "$(cat BUILD_LDFLAGS)" -o "../dist/before$ext" .)
+          here=$PWD; [ "$RUNNER_OS" = Windows ] && here=$(cygpath -m "$PWD")
+          one() { echo "$here/dist/$(cd dist && ls uniconnect-core-$1-*)"; }
+          bad=0
+          (cd interop && LOAD="Lite=$(one lite);Lite Adaptive=$(one adaptive);Full=$(one full);прежнее ядро=$here/dist/before$ext" LOAD_OUT="$here/load.md" \
+            go test -tags "$(cat BUILD_TAGS),full,load" -ldflags=-checklinkname=0 -count=1 -timeout 40m -v -run '^TestLoad$' ./unicore) > load.log 2>&1 || bad=1
+          cat load.log
+          { echo; echo "Размер файлов:"; echo; for f in dist/uniconnect-core-* dist/before$ext; do echo "- $(basename "$f"): $(($(wc -c < "$f") / 1048576)) МиБ"; done; } >> load.md
+          echo "::notice title=load $RUNNER_OS::$(cut -c1-300 load.md | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          if [ $bad != 0 ]; then echo "::error title=load $RUNNER_OS::$(grep -vE '^=== ' load.log | tail -n 30 | esc)"; fi
+          exit $bad
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: load-${{ matrix.os }}
+          path: load.md
           retention-days: 30
