@@ -20,6 +20,7 @@ const (
 	hysteria  = "hysteria2://password@d.example:443?sni=d.example#Hysteria"
 	wireguard = "wireguard://" + key + "%3D@e.example:51820?publickey=" + key + "%3D&address=10.0.0.2%2F32#WireGuard"
 	trojan    = "trojan://secret@f.example:443?sni=f.example#Trojan"
+	snell     = "snell://secret-long-enough@h.example:443?version=4#Snell"
 	shadow    = "ss://YWVzLTEyOC1nY206c2VjcmV0@g.example:443#Shadowsocks"
 )
 
@@ -57,29 +58,38 @@ func TestOwnProtocols(t *testing.T) {
 	}
 }
 
-// What the core does not have is left out, and it is said. The names of the servers are there, the passwords are not.
+// What this build of the core does not have is left out, and it is said. The names of the servers are there, the passwords are not.
 func TestOthersAreLeftOut(t *testing.T) {
-	a := ask(t, Request{ID: "sub", Many: true, Text: strings.Join([]string{vision, trojan, shadow}, "\n")})
-	if a.Error != "" || len(a.Servers) != 1 || a.Servers[0].Name != "Vision" || len(a.Warnings) != 2 {
+	many := func(text string) Answer { return ask(t, Request{ID: "sub", Many: true, Text: text}) }
+	if a := many(strings.Join([]string{vision, trojan, shadow}, "\n")); a.Error != "" || len(a.Servers) != 3 || len(a.Warnings) != 0 {
 		t.Fatalf("%+v", a)
 	}
-	said := strings.Join(a.Warnings, "\n")
-	if !strings.Contains(said, "Trojan") || !strings.Contains(said, "Shadowsocks") || !strings.Contains(said, "Lite") || strings.Contains(said, "secret") {
+	a := many(vision + "\n" + snell)
+	if native.ProfileName == "Full" {
+		if len(a.Servers) != 2 || len(a.Warnings) != 0 {
+			t.Fatalf("%+v", a)
+		}
+		return
+	}
+	if a.Error != "" || len(a.Servers) != 1 || a.Servers[0].Name != "Vision" || len(a.Warnings) != 1 {
+		t.Fatalf("%+v", a)
+	}
+	if said := a.Warnings[0]; !strings.Contains(said, "Snell") || !strings.Contains(said, "Core Full") || strings.Contains(said, "secret") {
 		t.Fatal(said)
 	}
-	if a := ask(t, Request{ID: "sub", Many: true, Text: trojan}); a.Error == "" || len(a.Servers) != 0 {
+	if a := many(snell); a.Error == "" || len(a.Servers) != 0 {
 		t.Fatalf("%+v", a)
 	}
-	if a := ask(t, Request{ID: "one", Text: trojan}); !strings.Contains(a.Error, "trojan") || strings.Contains(a.Error, "secret") {
+	if a := ask(t, Request{ID: "one", Text: snell}); !strings.Contains(a.Error, "snell") || strings.Contains(a.Error, "secret") {
 		t.Fatalf("%+v", a)
 	}
 
-	a = ask(t, Request{ID: "sub", Many: true, Text: `{"outbounds": [
+	a = many(`{"outbounds": [
 		{"type": "selector", "tag": "pick", "outbounds": ["old", "auto", "x"], "default": "x"},
 		{"type": "urltest", "tag": "auto", "outbounds": ["x", "y"]},
 		{"type": "urltest", "tag": "old", "outbounds": ["x"]},
-		{"type": "trojan", "tag": "x", "server": "a.example", "server_port": 443, "password": "p", "tls": {"enabled": true, "server_name": "a.example"}},
-		{"type": "vless", "tag": "y", "server": "b.example", "server_port": 443, "uuid": "` + id + `", "tls": {"enabled": true, "server_name": "b.example"}}]}`})
+		{"type": "snell", "tag": "x", "server": "a.example", "server_port": 443, "version": 4, "psk": "secret-long-enough"},
+		{"type": "vless", "tag": "y", "server": "b.example", "server_port": 443, "uuid": "` + id + `", "tls": {"enabled": true, "server_name": "b.example"}}]}`)
 	if a.Error != "" || len(a.Servers) != 1 || len(a.Groups) != 2 {
 		t.Fatalf("%+v", a)
 	}

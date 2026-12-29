@@ -38,5 +38,11 @@ func (*Core) Adapt(context.Context, string) error {
 	return &uni.NotHereError{What: "the adaptive module", Where: "UniConnect Core Lite Adaptive and Full"}
 }
 
+// ChangeAdaptive has nothing to change.
+func (c *Core) ChangeAdaptive(string, *string, *bool) error { return c.Adapt(context.Background(), "") }
+
+// DropAdaptive has nothing to delete.
+func (c *Core) DropAdaptive(string) error { return c.Adapt(context.Background(), "") }
+
 // Adapting says whether the first search is still going on.
 func (*Core) Adapting() bool { return false }

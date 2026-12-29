@@ -343,7 +343,7 @@ func TestE2EProtocolsOldEngines(t *testing.T) { e2eProtocols(t, true, false) }
 func TestE2ENativeCore(t *testing.T) { e2eProtocols(t, false, true) }
 
 // notNative are the cases that UniConnect Core does without, see its registry of protocols.
-var notNative = map[string]bool{"singbox/openvpn": true, "clash/openvpn": true, "singbox/dnstt": true}
+var notNative = map[string]bool{"singbox/openvpn": true, "clash/openvpn": true}
 
 func (e *e2eEnv) checkNative(t *testing.T, cases []e2eCase, ports map[string]int, config obj) {
 	raw, _ := json.Marshal(config)

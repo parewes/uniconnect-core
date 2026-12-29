@@ -67,7 +67,7 @@ var registry = []Protocol{
 	entry("protocol", "openconnect", "OpenConnect, Cisco AnyConnect", inNone, "", "no", "", "planned for Full"),
 	entry("protocol", "ikev2", "IKEv2/IPsec", inNone, "", "no", "", "planned for Full"),
 	entry("protocol", "l2tp", "L2TP/IPsec", inNone, "", "no", "", "planned for Full"),
-	entry("protocol", "dnstt", "DNS tunnel (dnstt)", inNone, "", "no", "", "planned for Lite Adaptive and Full, off unless a config asks for it"),
+	entry("protocol", "dnstt", "DNS tunnel (dnstt) over DoH, DoT or UDP", inMost, "no", "tested", "dnstt-server", "only a way to a server, and a slow one; off unless a config asks for it"),
 	entry("protocol", "masque", "MASQUE", inNone, "", "no", "", "not written"),
 	entry("protocol", "shadowquic", "ShadowQUIC", inNone, "", "no", "", "not written"),
 	entry("protocol", "pptp", "PPTP", inNone, "", "no", "", "historical: MS-CHAPv2 and MPPE are broken, it is left out on purpose"),

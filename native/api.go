@@ -80,6 +80,14 @@ func (c *Core) serveAPI(o *apiOptions) (*apiServer, error) {
 	m.HandleFunc("GET /uniconnect/explain", a.explain)
 	m.HandleFunc("GET /uniconnect/adaptive", func(w http.ResponseWriter, _ *http.Request) { say(w, c.Adaptive()) })
 	m.HandleFunc("POST /uniconnect/adaptive/{service}", a.adapt)
+	m.HandleFunc("PATCH /uniconnect/adaptive/own/{id}", a.changeOwn)
+	m.HandleFunc("DELETE /uniconnect/adaptive/own/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := c.DropAdaptive(r.PathValue("id")); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
+		say(w, c.Adaptive())
+	})
 
 	top := http.NewServeMux()
 	if o.UI != "" {
@@ -748,6 +756,22 @@ func (a *apiServer) adapt(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 	if err := a.c.Adapt(ctx, r.PathValue("service")); err != nil {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	say(w, a.c.Adaptive())
+}
+
+func (a *apiServer) changeOwn(w http.ResponseWriter, r *http.Request) {
+	var v struct {
+		Tag *string `json:"tag"`
+		Off *bool   `json:"off"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&v); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := a.c.ChangeAdaptive(r.PathValue("id"), v.Tag, v.Off); err != nil {
 		fail(w, http.StatusConflict, err.Error())
 		return
 	}

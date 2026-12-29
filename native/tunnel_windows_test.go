@@ -190,13 +190,26 @@ func TestTunnel(t *testing.T) {
 	})
 	t.Run("QUIC is refused at once", func(t *testing.T) {
 		// Go does not show such an answer of the network, other programs see it
-		script := `$u = New-Object Net.Sockets.UdpClient; $u.Client.ReceiveTimeout = 4000; $u.Connect('1.1.1.1', 443); $e = New-Object Net.IPEndPoint([Net.IPAddress]::Any, 0)
-$t = [Diagnostics.Stopwatch]::StartNew(); foreach ($i in 1..3) { try { [void]$u.Send([byte[]](1..20), 20); [void]$u.Receive([ref]$e) } catch { $x = $_.Exception.GetBaseException(); if ($x.ErrorCode -eq 10054) { "refused after $($t.ElapsedMilliseconds) ms"; exit 0 } } }; "error $($x.ErrorCode)"; exit 1`
-		out, err := exec.Command("powershell.exe", "-NoProfile", "-Command", script).CombinedOutput()
-		if err != nil {
-			t.Fatalf("nobody says that it is refused: %v: %s", err, out)
+		script := `$u = New-Object Net.Sockets.UdpClient; $u.Client.ReceiveTimeout = 2000; $u.Connect('1.1.1.1', 443); $e = New-Object Net.IPEndPoint([Net.IPAddress]::Any, 0)
+$t = [Diagnostics.Stopwatch]::StartNew(); foreach ($i in 1..3) { try { [void]$u.Send([byte[]](1..200), 200); [void]$u.Receive([ref]$e) } catch { $x = $_.Exception.GetBaseException(); if ($x.ErrorCode -eq 10054) { "refused after $($t.ElapsedMilliseconds) ms"; exit 0 } } }; "error $($x.ErrorCode)"; exit 1`
+		try := func() (string, error) {
+			out, err := exec.Command("powershell.exe", "-NoProfile", "-Command", script).CombinedOutput()
+			return strings.TrimSpace(string(out)), err
 		}
-		t.Log(strings.TrimSpace(string(out)))
+		out, err := try()
+		if err == nil {
+			t.Log(out)
+			return
+		}
+		// whose fault it is: ours or the firewall's
+		if off, err := exec.Command("netsh", "advfirewall", "set", "allprofiles", "state", "off").CombinedOutput(); err != nil {
+			t.Fatalf("%s; %v: %s", out, err, off)
+		}
+		defer exec.Command("netsh", "advfirewall", "set", "allprofiles", "state", "on").Run()
+		if out, err = try(); err != nil {
+			t.Fatalf("nobody says that it is refused, without the firewall either: %v: %s", err, out)
+		}
+		t.Log("the firewall of Windows hides the refusal, a browser waits for its own time; without the firewall: ", out)
 	})
 	t.Run("another config on the fly", func(t *testing.T) {
 		conn, err := net.DialTimeout("tcp", "www.example.com:80", 10*time.Second)

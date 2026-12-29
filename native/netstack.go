@@ -222,49 +222,58 @@ func (n *netstack) packet(id stack.TransportEndpointID, p *stack.PacketBuffer) b
 	return true
 }
 
-// refuse says that nobody listens there: a browser whose QUIC is refused takes TCP at once instead of waiting.
-func (n *netstack) refuse(from, to netip.AddrPort) {
+// mostQuoted is how much of a refused packet goes back: the whole answer fits into every link (RFC 1812, 4.3.2.3).
+const mostQuoted = 548 - header.IPv4MinimumSize - header.UDPMinimumSize
+
+// refuse says that nobody listens at to: a browser whose QUIC is refused takes TCP at once instead of waiting. data is what the
+// program has sent: the answer has the packet inside, that is how the system finds the program.
+func (n *netstack) refuse(from, to netip.AddrPort, data []byte) {
 	if from.Addr().Is4() != to.Addr().Is4() {
 		return
 	}
-	// The answer has the head of the packet inside: that is how the system finds the program. The packet itself is gone
-	// already, but these fields are all that anybody looks at.
-	inner := make([]byte, header.UDPMinimumSize)
-	header.UDP(inner).Encode(&header.UDPFields{SrcPort: from.Port(), DstPort: to.Port(), Length: header.UDPMinimumSize})
+	src, dst := tcpip.AddrFromSlice(from.Addr().AsSlice()), tcpip.AddrFromSlice(to.Addr().AsSlice())
+	size := uint16(header.UDPMinimumSize + len(data))
+	udp := make(header.UDP, header.UDPMinimumSize)
+	udp.Encode(&header.UDPFields{SrcPort: from.Port(), DstPort: to.Port(), Length: size})
+	udp.SetChecksum(^udp.CalculateChecksum(checksum.Checksum(data, header.PseudoHeaderChecksum(header.UDPProtocolNumber, src, dst, size))))
+	quoted := data[:min(len(data), mostQuoted)]
 	if from.Addr().Is4() {
-		b := make([]byte, header.IPv4MinimumSize+header.ICMPv4MinimumSize+header.IPv4MinimumSize+header.UDPMinimumSize)
-		n.head4(b, to.Addr(), from.Addr(), len(b), uint8(header.ICMPv4ProtocolNumber))
+		const heads = header.IPv4MinimumSize + header.ICMPv4MinimumSize + header.IPv4MinimumSize + header.UDPMinimumSize
+		b := make([]byte, heads, heads+len(quoted))
+		b = append(b, quoted...)
+		head4(b, dst, src, len(b), header.ICMPv4ProtocolNumber)
 		icmp := header.ICMPv4(b[header.IPv4MinimumSize:])
 		icmp.SetType(header.ICMPv4DstUnreachable)
 		icmp.SetCode(header.ICMPv4PortUnreachable)
-		n.head4(icmp[header.ICMPv4MinimumSize:], from.Addr(), to.Addr(), header.IPv4MinimumSize+header.UDPMinimumSize, uint8(header.UDPProtocolNumber))
-		copy(icmp[header.ICMPv4MinimumSize+header.IPv4MinimumSize:], inner)
+		inner := icmp[header.ICMPv4MinimumSize:]
+		head4(inner, src, dst, header.IPv4MinimumSize+int(size), header.UDPProtocolNumber)
+		copy(inner[header.IPv4MinimumSize:], udp)
 		icmp.SetChecksum(^checksum.Checksum(icmp, 0))
 		_ = n.dev.write([][]byte{b}, stack.GSO{}, 0)
 		return
 	}
-	size := header.ICMPv6MinimumSize + header.IPv6MinimumSize + header.UDPMinimumSize
-	b := make([]byte, header.IPv6MinimumSize+size)
-	head6(b, to.Addr(), from.Addr(), size, header.ICMPv6ProtocolNumber)
+	const heads = header.IPv6MinimumSize + header.ICMPv6DstUnreachableMinimumSize + header.IPv6MinimumSize + header.UDPMinimumSize
+	b := make([]byte, heads, heads+len(quoted))
+	b = append(b, quoted...)
+	head6(b, dst, src, len(b)-header.IPv6MinimumSize, header.ICMPv6ProtocolNumber)
 	icmp := header.ICMPv6(b[header.IPv6MinimumSize:])
 	icmp.SetType(header.ICMPv6DstUnreachable)
 	icmp.SetCode(header.ICMPv6PortUnreachable)
-	head6(icmp[header.ICMPv6MinimumSize:], from.Addr(), to.Addr(), header.UDPMinimumSize, header.UDPProtocolNumber)
-	copy(icmp[header.ICMPv6MinimumSize+header.IPv6MinimumSize:], inner)
-	src, dst := tcpip.AddrFromSlice(to.Addr().AsSlice()), tcpip.AddrFromSlice(from.Addr().AsSlice())
-	icmp.SetChecksum(header.ICMPv6Checksum(header.ICMPv6ChecksumParams{Header: icmp, Src: src, Dst: dst}))
+	inner := b[header.IPv6MinimumSize+header.ICMPv6DstUnreachableMinimumSize:]
+	head6(inner, src, dst, int(size), header.UDPProtocolNumber)
+	copy(inner[header.IPv6MinimumSize:], udp)
+	icmp.SetChecksum(header.ICMPv6Checksum(header.ICMPv6ChecksumParams{Header: icmp, Src: dst, Dst: src}))
 	_ = n.dev.write([][]byte{b}, stack.GSO{}, 0)
 }
 
-func (n *netstack) head4(b []byte, from, to netip.Addr, size int, protocol uint8) {
+func head4(b []byte, from, to tcpip.Address, size int, protocol tcpip.TransportProtocolNumber) {
 	h := header.IPv4(b)
-	h.Encode(&header.IPv4Fields{TotalLength: uint16(size), TTL: 64, Protocol: protocol, SrcAddr: tcpip.AddrFromSlice(from.AsSlice()), DstAddr: tcpip.AddrFromSlice(to.AsSlice())})
+	h.Encode(&header.IPv4Fields{TotalLength: uint16(size), TTL: 128, Protocol: uint8(protocol), SrcAddr: from, DstAddr: to})
 	h.SetChecksum(^h.CalculateChecksum())
 }
 
-func head6(b []byte, from, to netip.Addr, size int, protocol tcpip.TransportProtocolNumber) {
-	header.IPv6(b).Encode(&header.IPv6Fields{PayloadLength: uint16(size), TransportProtocol: protocol, HopLimit: 64,
-		SrcAddr: tcpip.AddrFromSlice(from.AsSlice()), DstAddr: tcpip.AddrFromSlice(to.AsSlice())})
+func head6(b []byte, from, to tcpip.Address, size int, protocol tcpip.TransportProtocolNumber) {
+	header.IPv6(b).Encode(&header.IPv6Fields{PayloadLength: uint16(size), TransportProtocol: protocol, HopLimit: 128, SrcAddr: from, DstAddr: to})
 }
 
 // reply sends a packet to a program, as if it came from the address from.

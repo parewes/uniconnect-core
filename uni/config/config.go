@@ -62,6 +62,7 @@ type Server struct {
 	Sudoku      *Sudoku      `json:"sudoku,omitempty"` // the password is the key
 	Naive       *Naive       `json:"naive,omitempty"`
 	TrustTunnel *TrustTunnel `json:"trusttunnel,omitempty"`
+	DNSTT       *DNSTT       `json:"dnstt,omitempty"`
 
 	Unblock json.RawMessage `json:"unblock,omitempty"`
 }
@@ -237,6 +238,16 @@ type Naive struct {
 type TrustTunnel struct {
 	QUIC       bool   `json:"quic,omitempty"`
 	BBRProfile string `json:"bbr_profile,omitempty"`
+}
+
+// DNSTT is only a way to a server: another one goes via it.
+type DNSTT struct {
+	Domain     string `json:"domain"`
+	PublicKey  string `json:"public_key"`
+	Resolver   string `json:"resolver"` // https://…/dns-query, tls://host:853, udp://host:53
+	ServerName string `json:"sni,omitempty"`
+	Insecure   bool   `json:"insecure,omitempty"`
+	Senders    int    `json:"senders,omitempty"`
 }
 
 type TUIC struct {
@@ -436,7 +447,7 @@ func (s *Server) build(via uni.Dialer, env Env) (uni.Outbound, error) {
 		}
 		via = unblock.Over(via, plan)
 	}
-	if s.Protocol != WireGuardP && (s.Address == "" || s.Port == 0 && (s.Mieru == nil || s.Mieru.Ports == "")) {
+	if s.Protocol != WireGuardP && s.Protocol != DNSTTProto && (s.Address == "" || s.Port == 0 && (s.Mieru == nil || s.Mieru.Ports == "")) {
 		return nil, errors.New("no address or port")
 	}
 	to := uni.NewTarget(s.Address, s.Port)

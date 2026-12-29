@@ -622,13 +622,18 @@ func (w *world) try(ctx context.Context, part, link string, test func(string, ui
 }
 
 func search(t *testing.T, w *world, path string, services ...Service) *Picker {
+	return searchOwn(t, w, path, -1, services...)
+}
+
+// searchOwn lets the picker make so many strategies.
+func searchOwn(t *testing.T, w *world, path string, own int, services ...Service) *Picker {
 	t.Helper()
 	w.e = NewEngine()
 	if w.network == "" {
 		w.network = "home"
 	}
 	p := NewPicker(w.e, Env{Try: w.try, Network: func() string { return w.network }, Control: []string{"https://control.example"}, Log: func(s string) { t.Log(s) }},
-		OpenStore(path), services, Limits{Rest: []time.Duration{time.Hour}})
+		OpenStore(path), services, Limits{Rest: []time.Duration{time.Hour}, Own: own})
 	t.Cleanup(p.Close)
 	return p
 }

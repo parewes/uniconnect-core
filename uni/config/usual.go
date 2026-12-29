@@ -99,7 +99,11 @@ func (s *Server) other(to uni.Target, st stream.Config, over tlsx.Config, via un
 		return nil, fmt.Errorf("unknown protocol %q", s.Protocol)
 	}
 	if build == nil {
-		return nil, &uni.NotHereError{What: "the protocol " + s.Protocol}
+		where := ""
+		if s.Protocol == DNSTTProto {
+			where = "UniConnect Core Lite Adaptive and Full"
+		}
+		return nil, &uni.NotHereError{What: "the protocol " + s.Protocol, Where: where}
 	}
 	return build(s, parts{to, st, over, via, env})
 }

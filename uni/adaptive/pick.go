@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -26,11 +28,12 @@ type Limits struct {
 	Probe    time.Duration   // one attempt
 	Total    time.Duration   // the whole search for a service
 	Rest     []time.Duration // after a search that has found nothing
+	Own      int             // so many new strategies are made if the ready ones do not help; negative: none
 	Failures int             // so many connections in a row fail before the search starts by itself
 	Within   time.Duration
 }
 
-var defaults = Limits{Probe: 4 * time.Second, Total: 80 * time.Second, Rest: []time.Duration{5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour},
+var defaults = Limits{Probe: 4 * time.Second, Total: 150 * time.Second, Own: 20, Rest: []time.Duration{5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour},
 	Failures: 3, Within: 2 * time.Minute}
 
 // offlineRest: without internet every connection fails, that is no reason to search all the time.
@@ -68,6 +71,7 @@ type Result struct {
 	Before   int      `json:"before"` // how many opened without tricks
 	Attempts int      `json:"attempts"`
 	Known    bool     `json:"known,omitempty"` // it was remembered for this network
+	New      bool     `json:"new,omitempty"`   // it was made just now, see invent.go
 	Skipped  []string `json:"skipped,omitempty"`
 	Seconds  float64  `json:"seconds"`
 	Error    string   `json:"error,omitempty"` // of the last attempt that failed
@@ -92,6 +96,7 @@ type Picker struct {
 	store  *Store
 
 	one      sync.Mutex // one search at a time, whatever the service
+	random   *rand.Rand // under one
 	mu       sync.Mutex
 	services map[string]*picked
 	order    []string
@@ -112,6 +117,7 @@ type picked struct {
 
 func NewPicker(e *Engine, env Env, store *Store, list []Service, limits Limits) *Picker {
 	limits.Probe, limits.Total = cmp.Or(limits.Probe, defaults.Probe), cmp.Or(limits.Total, defaults.Total)
+	limits.Own = max(0, cmp.Or(limits.Own, defaults.Own))
 	limits.Failures, limits.Within = cmp.Or(limits.Failures, defaults.Failures), cmp.Or(limits.Within, defaults.Within)
 	if len(limits.Rest) == 0 {
 		limits.Rest = defaults.Rest
@@ -119,7 +125,7 @@ func NewPicker(e *Engine, env Env, store *Store, list []Service, limits Limits) 
 	if env.Log == nil {
 		env.Log = func(string) {}
 	}
-	p := &Picker{engine: e, env: env, limits: limits, store: store, services: map[string]*picked{}}
+	p := &Picker{engine: e, env: env, limits: limits, store: store, services: map[string]*picked{}, random: rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))}
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	for _, s := range list {
 		p.services[s.ID] = &picked{Service: s, status: Status{Service: s.ID, Parts: map[string]Result{}}}
@@ -151,7 +157,7 @@ func (p *Picker) Enter() {
 		s := p.services[id]
 		for _, part := range s.parts() {
 			how, _ := p.store.get(network, id, part)
-			p.engine.Set(id, part, find(strategies(part), how))
+			p.engine.Set(id, part, findOwn(p.strategies(part), how))
 		}
 		p.mu.Lock()
 		s.failed, s.misses, s.notUntil = 0, 0, time.Time{}
@@ -169,6 +175,15 @@ func (s *Service) parts() []string {
 		parts = append(parts, Voice)
 	}
 	return parts
+}
+
+func findOwn(list []*Strategy, id string) *Strategy {
+	for _, s := range list {
+		if s.ID == id {
+			return s
+		}
+	}
+	return nil
 }
 
 func strategies(part string) []Strategy {
@@ -323,7 +338,7 @@ func (p *Picker) part(ctx context.Context, network string, s *Service, part stri
 		links = links[:1]
 	}
 	r.Of = len(links)
-	list := strategies(part)
+	list := p.strategies(part)
 	try := func(how *Strategy) (open int, err error) {
 		r.Attempts++
 		return p.try(ctx, s.ID, part, links, how)
@@ -342,7 +357,7 @@ func (p *Picker) part(ctx context.Context, network string, s *Service, part stri
 
 	// what has worked here before
 	id, known := p.store.get(network, s.ID, part)
-	remembered := find(list, id)
+	remembered := findOwn(list, id)
 	if known && (remembered != nil || id == "") {
 		open, _ := try(remembered)
 		if open == r.Of {
@@ -379,9 +394,9 @@ func (p *Picker) part(ctx context.Context, network string, s *Service, part stri
 	var best *Strategy
 	most := r.Before
 	order := make([]*Strategy, 0, len(list))
-	for i := range list {
-		if &list[i] != remembered {
-			order = append(order, &list[i])
+	for _, how := range list {
+		if how != remembered {
+			order = append(order, how)
 		}
 	}
 	slices.SortStableFunc(order, func(a, b *Strategy) int { return p.store.wins(b.ID) - p.store.wins(a.ID) })
@@ -414,7 +429,38 @@ func (p *Picker) part(ctx context.Context, network string, s *Service, part stri
 			best, most = how, open
 		}
 	}
+	// None of them: make new ones. Each is tried on the links of the service, the one that has opened more is what the next ones
+	// are made like.
+	tried := map[string]bool{}
+	for _, how := range list {
+		tried[how.mark()] = true
+	}
+	for n := 0; n < p.limits.Own && ctx.Err() == nil; n++ {
+		fresh := invent(p.random, part, best)
+		if tried[fresh.ID] {
+			continue
+		}
+		tried[fresh.ID] = true
+		open, err := try(&fresh)
+		if err != nil && !errors.Is(err, errUnfit) {
+			r.Error = err.Error()
+		}
+		if open == r.Of {
+			if open, _ = try(&fresh); open == r.Of {
+				p.store.keep(&fresh, part, s.ID)
+				p.store.win(fresh.ID)
+				r.Error, r.New = "", true
+				return done(&fresh, StateFound, open)
+			}
+		}
+		if open > most {
+			best, most = &fresh, open
+		}
+	}
 	if best != nil {
+		if strings.HasPrefix(best.ID, "own-") {
+			p.store.keep(best, part, s.ID)
+		}
 		return done(best, StatePartial, most)
 	}
 	if asked || !known { // nothing helps: do not change packets in vain
@@ -474,11 +520,12 @@ type Store struct {
 
 type memory struct {
 	// network → service → part → strategy; an empty one: opens without tricks
-	Networks map[string]map[string]map[string]remembered `json:"networks"`
-	Wins     map[string]int                              `json:"wins"`
+	Networks map[string]map[string]map[string]memorized `json:"networks"`
+	Wins     map[string]int                             `json:"wins"`
+	Own      []Own                                      `json:"own,omitempty"`
 }
 
-type remembered struct {
+type memorized struct {
 	Strategy string    `json:"strategy"`
 	At       time.Time `json:"at"`
 }
@@ -494,7 +541,7 @@ func OpenStore(path string) *Store {
 		}
 	}
 	if s.d.Networks == nil {
-		s.d.Networks = map[string]map[string]map[string]remembered{}
+		s.d.Networks = map[string]map[string]map[string]memorized{}
 	}
 	if s.d.Wins == nil {
 		s.d.Wins = map[string]int{}
@@ -526,13 +573,13 @@ func (s *Store) put(network, service, part, strategy string) {
 	defer s.mu.Unlock()
 	n := s.d.Networks[network]
 	if n == nil {
-		n = map[string]map[string]remembered{}
+		n = map[string]map[string]memorized{}
 		s.d.Networks[network] = n
 	}
 	if n[service] == nil {
-		n[service] = map[string]remembered{}
+		n[service] = map[string]memorized{}
 	}
-	n[service][part] = remembered{strategy, time.Now().UTC().Truncate(time.Second)}
+	n[service][part] = memorized{strategy, time.Now().UTC().Truncate(time.Second)}
 	for len(s.d.Networks) > maxNetworks {
 		s.forgetOldest()
 	}

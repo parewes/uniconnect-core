@@ -44,9 +44,9 @@ type socketOf struct {
 	inbound string
 	kind    string
 	reply   func(p []byte, from, to netip.AddrPort)
-	refuse  func(from, to netip.AddrPort) // nil: nobody is told
-	owner   netip.AddrPort                // whose it is, if from is only a mark
-	domain  string                        // the peer is known by this name
+	refuse  func(from, to netip.AddrPort, data []byte) // nil: nobody is told
+	owner   netip.AddrPort                             // whose it is, if from is only a mark
+	domain  string                                     // the peer is known by this name
 }
 
 // origin is a socket of a program.
@@ -121,7 +121,7 @@ func (u *udpTable) handle(p []byte, a socketOf, to netip.AddrPort) {
 	}
 	if now.Before(x.refused) {
 		if o.refuse != nil {
-			o.refuse(o.from, to)
+			o.refuse(o.from, to, p)
 		}
 		return
 	}
@@ -279,10 +279,11 @@ func (u *udpTable) leave(o *origin, x *peer, to netip.AddrPort) {
 
 func (u *udpTable) refuse(o *origin, x *peer, conn route.Conn, to netip.AddrPort, d time.Duration) {
 	u.mu.Lock()
+	list := x.waiting
 	x.conn, x.refused, x.waiting, x.more = conn, time.Now().Add(d), nil, nil
 	u.mu.Unlock()
-	if o.refuse != nil {
-		o.refuse(o.from, to)
+	if o.refuse != nil && len(list) > 0 {
+		o.refuse(o.from, to, list[0])
 	}
 }
 

@@ -494,6 +494,8 @@ type AdaptiveStatus struct {
 	On       bool              `json:"on"`
 	Problem  string            `json:"problem,omitempty"` // why it is not, although the config wants it
 	Services []adaptive.Status `json:"services"`
+	// Own are the strategies that the core has made itself.
+	Own []adaptive.Own `json:"own"`
 }
 
 // Adaptive says how the services of "adaptive" are got through.
@@ -501,9 +503,10 @@ func (c *Core) Adaptive() any {
 	g := c.guard
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	s := AdaptiveStatus{On: g.on != nil, Problem: g.problem, Services: []adaptive.Status{}}
+	s := AdaptiveStatus{On: g.on != nil, Problem: g.problem, Services: []adaptive.Status{}, Own: []adaptive.Own{}}
 	if g.on != nil {
 		s.Services = g.on.picker.Status()
+		s.Own = append(s.Own, g.on.picker.Own()...)
 	}
 	return s
 }
@@ -521,6 +524,24 @@ func (c *Core) Adapt(ctx context.Context, service string) error {
 	}
 	_, err := x.picker.Pick(ctx, service)
 	return err
+}
+
+// ChangeAdaptive gives a strategy that the core has made another tag, or switches it on or off; nil: as it is.
+func (c *Core) ChangeAdaptive(id string, tag *string, off *bool) error {
+	x := c.guard.running()
+	if x == nil {
+		return errors.New("adaptive: the module does not work now")
+	}
+	return x.picker.Change(id, tag, off)
+}
+
+// DropAdaptive deletes a strategy that the core has made.
+func (c *Core) DropAdaptive(id string) error {
+	x := c.guard.running()
+	if x == nil {
+		return errors.New("adaptive: the module does not work now")
+	}
+	return x.picker.Drop(id)
 }
 
 // Adapting says whether the first search is still going on.

@@ -134,6 +134,10 @@ func sip003(name, options string) map[string]any {
 // singboxThird reports whether it knows the type.
 func singboxThird(n *node, typ string, s *config.Server) (known bool, err error) {
 	switch typ {
+	case "dnstt":
+		s.Protocol = config.DNSTTProto
+		s.DNSTT = &config.DNSTT{Domain: n.text("domain"), PublicKey: n.text("public_key"), Resolver: n.text("resolver"), ServerName: n.text("tls_server_name"),
+			Insecure: n.yes("tls_insecure"), Senders: n.whole("senders")}
 	case "ssh":
 		s.Protocol, s.SSH = config.SSHProto, &config.SSH{PrivateKey: strings.Join(n.list("private_key"), "\n"), Passphrase: n.text("private_key_passphrase"),
 			HostKeys: n.list("host_key"), ClientVersion: n.text("client_version")}
