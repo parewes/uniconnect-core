@@ -362,7 +362,7 @@ func (g *guard) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	if s == nil {
 		return nil, errors.New("adaptive: the rules are gone")
 	}
-	return s.policy.addresses(ctx, s, host, route.Decision{Route: route.Direct})
+	return s.policy.addresses(ctx, s, &asked{}, host, route.Decision{Route: route.Direct})
 }
 
 // ---------- connections through the core ----------

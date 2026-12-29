@@ -300,3 +300,29 @@ func TestExcept(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The name of a site is asked where the rule about the program says, also when the program comes through the proxy.
+func TestNamesOfPrograms(t *testing.T) {
+	_, s := ordered_(t, desktop(`, {"process_name": ["game.exe"], "outbound": "direct"}`, `, {"process_name": ["game.exe"], "server": "dns-hosts"}, {"action": "reject"}`, ""))
+	times := 0
+	x := func(path string) *asked {
+		return &asked{Conn: route.Conn{Network: "tcp", Domain: "any.example", Port: 80}, owner: func() (string, uint32) { times++; return path, 7 }}
+	}
+	if _, err := s.policy.addresses(t.Context(), s, x(`C:\Game.exe`), "any.example", route.Decision{}); err == nil || times != 1 {
+		t.Errorf("the list has no such name, and somebody has found it; looked %d times", times)
+	}
+	p := s.policy.(*orderedPolicy)
+	if !p.dnsApps {
+		t.Error("nobody will look for the program")
+	}
+	if r, _ := p.server(&asked{Conn: route.Conn{Domain: "any.example", Path: `C:\Game.exe`}}, mdns.TypeA); r.to != "dns-hosts" {
+		t.Errorf("%+v", r)
+	}
+	if r, _ := p.server(&asked{Conn: route.Conn{Domain: "any.example"}}, mdns.TypeA); r.action != "reject" {
+		t.Errorf("%+v", r)
+	}
+	_, s = ordered_(t, desktop("", "", ""))
+	if s.policy.(*orderedPolicy).dnsApps {
+		t.Error("nobody wants to know the program")
+	}
+}

@@ -336,7 +336,8 @@ func (p *proxyServer) packet(c *Core, pc *net.UDPConn, at netip.AddrPort, to uni
 		defer cancel()
 		host := route.Host(to.Host)
 		x := &asked{Conn: route.Conn{Network: "udp", Inbound: p.o.Tag, Domain: host, Port: to.Port}, from: at}
-		list, err := s.policy.addresses(ctx, s, host, s.policy.decide(ctx, s, x).Decision)
+		x.owner = func() (string, uint32) { return c.programOf("udp", at, netip.AddrPort{}) }
+		list, err := s.policy.addresses(ctx, s, x, host, s.policy.decide(ctx, s, x).Decision)
 		if err != nil || len(list) == 0 {
 			c.log.often("udp "+host, "dns ", host, ": ", err)
 			return

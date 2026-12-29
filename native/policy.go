@@ -71,8 +71,8 @@ type policy interface {
 	decide(ctx context.Context, s *state, x *asked) verdict
 	// answer answers a question to DNS and says who has been asked.
 	answer(ctx context.Context, s *state, q *mdns.Msg, x *asked) (r *mdns.Msg, by string, err error)
-	// addresses finds a name for a connection that goes by d.
-	addresses(ctx context.Context, s *state, name string, d route.Decision) ([]netip.Addr, error)
+	// addresses finds a name for the connection x, which goes by d: a program may have a DNS server of its own.
+	addresses(ctx context.Context, s *state, x *asked, name string, d route.Decision) ([]netip.Addr, error)
 	// hijacks says whether questions to DNS on the port 53 are answered by us.
 	hijacks() bool
 	// roots are the servers and groups that the rules lead to.
@@ -148,7 +148,7 @@ func (p *tablePolicy) answer(ctx context.Context, s *state, q *mdns.Msg, x *aske
 	return r, profile + ", " + d.String(), err
 }
 
-func (p *tablePolicy) addresses(ctx context.Context, s *state, name string, d route.Decision) ([]netip.Addr, error) {
+func (p *tablePolicy) addresses(ctx context.Context, s *state, _ *asked, name string, d route.Decision) ([]netip.Addr, error) {
 	return both(func(typ uint16) (*mdns.Msg, error) { return s.resolver.Exchange(ctx, question(name, typ), d) })
 }
 
@@ -195,6 +195,7 @@ type orderedPolicy struct {
 	hosts    map[string]map[string][]netip.Addr // of a DNS server that is a list
 	mode     func() string
 	names    bool // servers get the names of the sites
+	dnsApps  bool // some rule about DNS wants to know the program
 	hijack   bool
 	find     bool // look for the program even if no rule needs it
 	strategy string
@@ -306,6 +307,10 @@ func (c *condition) program(path string) bool {
 		slices.ContainsFunc(c.patterns, func(p *program) bool { return p.match(path) })
 }
 
+func (c *condition) needsProgram() bool {
+	return len(c.names)+len(c.paths)+len(c.patterns) > 0 || slices.ContainsFunc(c.all, (*condition).needsProgram) || slices.ContainsFunc(c.any, (*condition).needsProgram)
+}
+
 func (p *orderedPolicy) decide(ctx context.Context, s *state, x *asked) verdict {
 	mode := p.mode()
 	for i := range p.rules {
@@ -400,9 +405,13 @@ func hostsAnswer(q *mdns.Msg, list []netip.Addr) *mdns.Msg {
 	return r
 }
 
-func (p *orderedPolicy) addresses(ctx context.Context, s *state, name string, _ route.Decision) ([]netip.Addr, error) {
+func (p *orderedPolicy) addresses(ctx context.Context, s *state, x *asked, name string, _ route.Decision) ([]netip.Addr, error) {
+	if p.dnsApps {
+		x.program() // once: the two questions go at the same time
+	}
+	who := route.Conn{Domain: name, Path: x.Path, Inbound: x.Inbound}
 	list, err := both(func(typ uint16) (*mdns.Msg, error) {
-		r, _, err := p.answer(ctx, s, question(name, typ), &asked{Conn: route.Conn{Domain: name}})
+		r, _, err := p.answer(ctx, s, question(name, typ), &asked{Conn: who, from: x.from})
 		return r, err
 	})
 	if p.strategy == dns.Prefer6 {

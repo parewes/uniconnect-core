@@ -632,6 +632,7 @@ func (o *ordered) compile(f *format, files *setFiles, alive func(tag string) err
 			return nil, fmt.Errorf("dns: rule %d: %w", i+1, err)
 		}
 		p.dns = append(p.dns, r)
+		p.dnsApps = p.dnsApps || r.needsProgram()
 	}
 	p.dnsFinal = dns.System
 	if o.d.Final != "" {

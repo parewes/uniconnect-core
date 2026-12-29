@@ -384,7 +384,7 @@ func (c *Core) resolve(id string) func(context.Context, string) ([]netip.Addr, e
 		if ctx.Value(asking{}) != nil || s == nil {
 			return c.system.lookup(ctx, host)
 		}
-		return s.policy.addresses(ctx, s, host, route.Decision{Route: id})
+		return s.policy.addresses(ctx, s, &asked{}, host, route.Decision{Route: id})
 	}
 }
 

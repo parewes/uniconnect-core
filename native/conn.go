@@ -238,7 +238,7 @@ func (c *Core) handle(a arrival) {
 	ctx, cancel := context.WithTimeout(c.ctx, dialTimeout)
 	defer cancel()
 	x.find = func(ctx context.Context) ([]netip.Addr, error) {
-		return s.policy.addresses(ctx, s, x.Domain, s.policy.decide(ctx, s, &asked{Conn: route.Conn{Network: "tcp", Inbound: a.inbound, Domain: x.Domain, Port: port, Path: x.Path}}).Decision)
+		return s.policy.addresses(ctx, s, x, x.Domain, s.policy.decide(ctx, s, &asked{Conn: route.Conn{Network: "tcp", Inbound: a.inbound, Domain: x.Domain, Port: port, Path: x.Path}, from: x.from}).Decision)
 	}
 	v := s.policy.decide(ctx, s, x)
 	x.sniff = nil
