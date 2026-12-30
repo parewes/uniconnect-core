@@ -13,6 +13,9 @@ directly on ports 80 and 443 got through)
 - It is given up when the packets it has caught cannot be put back, instead of losing them in silence.
 - Services without links to check (games) are left alone until their connections begin to fail.
 
+**A connection that does not say its site** (games, calls) is known by the address our DNS has given out for it, if the config asks for
+`reverse_mapping`. An address that several sites share counts only when a rule fits all of them.
+
 **New**
 - A tunnel of our own (Wintun in Windows, TUN in Linux) on the TCP/IP stack of gVisor, with routes, DNS and the protection against
   leaks in Windows.
