@@ -86,6 +86,7 @@ type Core struct {
 	proxies map[string]*proxyServer // by the tag
 	api     *apiServer
 	guard   *guard // adaptive
+	seen    seen   // names by the addresses that our DNS has given out
 
 	connMu    sync.Mutex
 	conns     map[*relayed]struct{}

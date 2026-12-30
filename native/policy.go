@@ -26,6 +26,10 @@ type asked struct {
 	owner func() (path string, pid uint32)
 	// find asks for the addresses of the name; nil: it must not be asked now.
 	find func(ctx context.Context) ([]netip.Addr, error)
+
+	seen   *seen    // names of addresses, for a connection that does not say its own
+	hints  []string // what it has said
+	looked bool
 }
 
 func (x *asked) look(kinds []string) {
@@ -266,6 +270,9 @@ func (c *condition) match(x *asked, mode string, typ uint16) (by string, ok bool
 	if c.to != nil {
 		entry, ok := c.to.Match(route.Host(x.Domain), x.IP, x.Resolved)
 		if !ok {
+			entry, ok = c.hint(x)
+		}
+		if !ok {
 			return "", false
 		}
 		note(entry)
@@ -313,6 +320,7 @@ func (c *condition) needsProgram() bool {
 
 func (p *orderedPolicy) decide(ctx context.Context, s *state, x *asked) verdict {
 	mode := p.mode()
+	x.seen = s.seen
 	for i := range p.rules {
 		r := &p.rules[i]
 		by, ok := r.fits(x, mode, 0)

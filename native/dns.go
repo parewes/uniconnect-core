@@ -65,6 +65,9 @@ func (c *Core) exchange(q *mdns.Msg, inbound string, from netip.AddrPort) *mdns.
 		}
 		return (&mdns.Msg{}).SetRcode(q, mdns.RcodeServerFailure)
 	}
+	if s.seen != nil {
+		s.seen.put(q, r, time.Now())
+	}
 	r.Id = q.Id
 	return r
 }

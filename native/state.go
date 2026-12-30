@@ -32,6 +32,7 @@ type state struct {
 	resolver *dns.Resolver
 	adaptive *selection // nil: nothing is got through without a server
 	again    []*node    // groups of the state before that stay
+	seen     *seen      // nil: rules about sites do not look at the answers of DNS
 }
 
 // build makes the state of a config. Nothing is dialed. old may be nil.
@@ -74,6 +75,9 @@ func (c *Core) build(f *format, old *state) (*state, error) {
 		var err error
 		if s.policy, err = f.ordered.compile(f, &c.files, b.alive, c.modeNow); err != nil {
 			return fail(err)
+		}
+		if f.ordered.d.ReverseLookup {
+			s.seen = &c.seen
 		}
 	} else {
 		lists := [][]route.Known{route.Builtin()}
