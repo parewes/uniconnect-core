@@ -100,6 +100,7 @@ func TestTunnel(t *testing.T) {
 	if server.out.cards.main() == nil {
 		t.Fatal("no network card leads to the internet")
 	}
+	network := server.out.network()
 	was := systemServers()
 	if len(was) == 0 {
 		t.Fatal("the system has no DNS servers")
@@ -192,6 +193,10 @@ func TestTunnel(t *testing.T) {
 		}
 		if now := systemServers(); len(now) == 0 || now[0] != was[0] {
 			t.Errorf("the servers of the network are %v, not %v", now, was)
+		}
+		time.Sleep(routesEvery) // somebody has already talked to 1.1.1.1 past the tunnel
+		if now := c.out.network(); now != network {
+			t.Errorf("the network is %q, not %q: all connections would be closed", now, network)
 		}
 	})
 	t.Run("another config on the fly", func(t *testing.T) {

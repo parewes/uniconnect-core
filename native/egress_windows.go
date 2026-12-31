@@ -99,34 +99,6 @@ func (c *cards) table() []cardRoute {
 	return out
 }
 
-func (c *cards) find(to netip.Addr) *cardRoute {
-	list := c.table()
-	for i := range list {
-		if list[i].to.Contains(to) {
-			return &list[i]
-		}
-	}
-	return nil
-}
-
-func (c *cards) to(a netip.Addr) uint32 {
-	if r := c.find(a.WithZone("")); r != nil {
-		return r.card
-	}
-	return 0
-}
-
-// main is the card that leads to the internet.
-func (c *cards) main() *cardRoute {
-	if r := c.find(netip.AddrFrom4([4]byte{1, 1, 1, 1})); r != nil && r.to.Bits() <= 1 {
-		return r
-	}
-	if r := c.find(netip.MustParseAddr("2606:4700:4700::1111")); r != nil && r.to.Bits() <= 3 {
-		return r
-	}
-	return nil
-}
-
 const unicastIF = 31 // IP_UNICAST_IF and IPV6_UNICAST_IF
 
 func bindSocket(fd uintptr, card uint32, six bool) error {

@@ -23,8 +23,8 @@ func systemRoutes() (out []cardRoute, err error) {
 	}
 	for _, m := range list {
 		r, ok := m.(*route.RouteMessage)
-		if !ok || r.Flags&unix.RTF_UP == 0 || r.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0 || len(r.Addrs) <= unix.RTAX_NETMASK {
-			continue
+		if !ok || r.Flags&unix.RTF_UP == 0 || r.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE|unix.RTF_WASCLONED) != 0 || len(r.Addrs) <= unix.RTAX_NETMASK {
+			continue // the system notes every address that somebody has talked to (WASCLONED): those come from the other routes
 		}
 		var to netip.Addr
 		var mask []byte
