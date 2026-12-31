@@ -4,7 +4,11 @@ name: native
 on:
   push:
     branches: [main, native-2.1]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+concurrency: # only the last push of a branch is worth testing
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 env:
@@ -149,7 +153,7 @@ jobs:
           CGO_ENABLED=0 go test -c -tags tunnel -o tunnel.test ./native || exit 1
           (cd native && sudo ../tunnel.test -test.v -test.timeout 8m -test.run '^TestTunnel' < /dev/null) > tunnel.log 2>&1 || bad=1
           set +e # the results first: on macOS writing a long log may break off
-          echo "::notice title=tunnel ${{ matrix.os }}::$(grep -E '^ *--- |is up after|is down after' tunnel.log | esc)"
+          echo "::notice title=tunnel ${{ matrix.os }}::$(grep -E '^ *--- |is up after|is down after|calls in' tunnel.log | esc)"
           if [ $bad != 0 ]; then
             echo "::error title=tunnel ${{ matrix.os }}::$(grep -E '_test\.go:[0-9]+:|^panic|FAIL' tunnel.log | head -n 40 | cut -c1-600 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
             echo "::error title=what the core says ${{ matrix.os }}::$(grep -E ' (WARN|ERROR|INFO) ' tunnel.log | grep -vE 'has started|is up' | head -n 60 | esc)"

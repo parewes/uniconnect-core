@@ -3,6 +3,7 @@
 package native
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -66,4 +68,90 @@ func page(link string) (string, error) {
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	return string(b), err
+}
+
+// answerAll is a SOCKS5 server that answers for every site by itself and hangs up first.
+func answerAll(l net.Listener) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+			b := make([]byte, 64)
+			if _, err := io.ReadFull(c, b[:2]); err != nil {
+				return
+			}
+			if _, err := io.ReadFull(c, b[2:2+b[1]]); err != nil {
+				return
+			}
+			_, _ = c.Write([]byte{5, 0})
+			if _, err := io.ReadFull(c, b[:10]); err != nil || b[3] != 1 { // the address is IPv4
+				return
+			}
+			_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+			if _, err := http.ReadRequest(bufio.NewReader(c)); err == nil {
+				_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+			}
+		}()
+	}
+}
+
+// A program that opens thousands of connections one after another gets ports that have just been in use. None of them may hang.
+func TestTunnelManyCalls(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go answerAll(l)
+	begin(t, tunnelConfig(portOf(t, freeAddress(t)), portOf(t, l.Addr().String()), freeAddress(t), "", `"192.0.2.0/24"`))
+	const workers, calls, late = 8, 1500, 500 * time.Millisecond
+	var (
+		wg           sync.WaitGroup
+		mu           sync.Mutex
+		slow, failed int
+		most         time.Duration
+		last         error
+	)
+	call := func() (err error) {
+		c, err := net.DialTimeout("tcp4", "198.51.100.7:80", 3*time.Second)
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err = io.WriteString(c, "GET / HTTP/1.1\r\nHost: 198.51.100.7\r\nConnection: close\r\n\r\n"); err == nil {
+			_, err = io.ReadAll(c)
+		}
+		return err
+	}
+	begun := time.Now()
+	for range workers {
+		wg.Go(func() {
+			for range calls {
+				if time.Since(begun) > 90*time.Second {
+					return
+				}
+				at := time.Now()
+				err := call()
+				took := time.Since(at)
+				mu.Lock()
+				most = max(most, took)
+				if err != nil {
+					failed, last = failed+1, err
+				} else if took > late {
+					slow++
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	t.Logf("%d calls in %s, the longest one took %s", workers*calls, time.Since(begun).Round(time.Millisecond), most.Round(time.Millisecond))
+	if slow+failed > 0 {
+		t.Errorf("%d calls hung for more than %s, %d failed: %v", slow, late, failed, last)
+	}
 }
