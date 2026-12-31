@@ -107,7 +107,7 @@ func TestTunnelManyCalls(t *testing.T) {
 	}
 	defer l.Close()
 	go answerAll(l)
-	begin(t, tunnelConfig(portOf(t, freeAddress(t)), portOf(t, l.Addr().String()), freeAddress(t), "", `"192.0.2.0/24"`))
+	begin(t, tunnelConfig(portOf(t, freeAddress(t)), portOf(t, l.Addr().String()), freeAddress(t), "", `"192.0.2.0/24", "198.18.0.0/15"`))
 	const workers, calls, late = 8, 1500, 500 * time.Millisecond
 	var (
 		wg           sync.WaitGroup

@@ -106,7 +106,7 @@ func TestTunnel(t *testing.T) {
 	}
 	proxyAt, apiAt := freeAddress(t), freeAddress(t)
 	config := func(rules string) string {
-		return tunnelConfig(portOf(t, proxyAt), portOf(t, serverAt), apiAt, rules, `"192.0.2.0/24"`)
+		return tunnelConfig(portOf(t, proxyAt), portOf(t, serverAt), apiAt, rules, `"192.0.2.0/24", "198.18.0.0/15"`)
 	}
 	begun := time.Now()
 	c := begin(t, config(""))

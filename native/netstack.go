@@ -133,9 +133,49 @@ func (n *netstack) read() {
 		if in == nil {
 			return
 		}
+		if id, ok := calls(p); ok {
+			n.forget(version, id)
+		}
 		b := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(p)})
 		in.DeliverNetworkPacket(version, b)
 		b.DecRef()
+	}
+}
+
+// calls: p opens a TCP connection (SYN alone).
+func calls(p []byte) (id stack.TransportEndpointID, ok bool) {
+	var t header.TCP
+	switch header.IPVersion(p) {
+	case header.IPv4Version:
+		h := header.IPv4(p)
+		if len(p) < header.IPv4MinimumSize || h.Protocol() != uint8(header.TCPProtocolNumber) || h.FragmentOffset() != 0 || len(p) < int(h.HeaderLength())+header.TCPMinimumSize {
+			return
+		}
+		t, id.LocalAddress, id.RemoteAddress = header.TCP(p[h.HeaderLength():]), h.DestinationAddress(), h.SourceAddress()
+	case header.IPv6Version:
+		h := header.IPv6(p)
+		if len(p) < header.IPv6MinimumSize+header.TCPMinimumSize || p[6] != uint8(header.TCPProtocolNumber) {
+			return
+		}
+		t, id.LocalAddress, id.RemoteAddress = header.TCP(p[header.IPv6MinimumSize:]), h.DestinationAddress(), h.SourceAddress()
+	default:
+		return
+	}
+	id.LocalPort, id.RemotePort = t.DestinationPort(), t.SourcePort()
+	return id, t.Flags()&(header.TCPFlagSyn|header.TCPFlagAck|header.TCPFlagRst) == header.TCPFlagSyn
+}
+
+// forget ends the connection that was here before a new one with the same ports. The system has given the port away, so for it the
+// old one is over. The stack still waits for late packets of it (TIME-WAIT) and would throw the call away without a word: a program
+// that opens thousands of connections would see some of them hang for seconds.
+func (n *netstack) forget(version tcpip.NetworkProtocolNumber, id stack.TransportEndpointID) {
+	old, ok := n.stack.FindTransportEndpoint(version, tcp.ProtocolNumber, id, nic).(*tcp.Endpoint)
+	if !ok {
+		return
+	}
+	switch old.EndpointState() {
+	case tcp.StateTimeWait, tcp.StateFinWait1, tcp.StateFinWait2, tcp.StateCloseWait, tcp.StateClosing, tcp.StateLastAck:
+		old.Abort()
 	}
 }
 

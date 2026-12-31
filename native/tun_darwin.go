@@ -201,7 +201,11 @@ func route_(o *tunOptions, d device, l *logger) (io.Closer, error) {
 		}
 	}
 	if len(four) > 0 {
-		if err := r.names(four[0].Addr().Next()); err != nil {
+		server := four[0].Addr().Next() // its network may be one of those that are left out of the tunnel
+		if err := command("/sbin/route", "-n", "add", "-inet", "-host", server.String(), "-interface", t.name); err != nil {
+			return fail(err)
+		}
+		if err := r.names(server); err != nil {
 			l.warn("the DNS server of the system stays as it is: ", err)
 		}
 	}

@@ -27,6 +27,7 @@ directly on ports 80 and 443 got through)
 - OpenVPN, OpenConnect, IKEv2/IPsec and L2TP/IPsec in Core Full, all without a network adapter of their own.
 - HTTP API with counters for VPN, direct and local traffic apart, `measure`, `explain`, `adaptive`.
 - Another config without stopping the tunnel; connections whose way has not changed go on.
+- A new connection from a port that has just been in use opens at once: programs that open thousands of them do not wait.
 - `import` of links, subscriptions (Clash, Xray, sing-box, base64) and `.ovpn` files.
 - Builds that can be repeated byte by byte, and a check that no engine of others is inside.
 
