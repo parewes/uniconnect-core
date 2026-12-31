@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net/netip"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -100,5 +101,10 @@ func pathOf(pid uint32) string {
 	return string(b)
 }
 
-// longPath: only Windows has two names for a file.
-func longPath(p string) string { return p }
+// longPath: a folder may be a link to another one, as /var is to /private/var. The system knows a program by the real path.
+func longPath(p string) string {
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	return p
+}

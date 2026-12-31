@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
@@ -103,6 +104,21 @@ func TestTunnel(t *testing.T) {
 	t.Logf("%s is up after %s, DNS of the network: %v", name, time.Since(begun).Round(time.Millisecond), was)
 	state_(t)
 
+	t.Run("the way past the tunnel", func(t *testing.T) {
+		for who, x := range map[string]*Core{"the server": server, "the core": c} {
+			for _, to := range []string{"1.1.1.1:443", "9.9.9.9:53"} {
+				conn, err := x.out.one(t.Context(), netip.MustParseAddrPort(to))
+				if err != nil {
+					t.Errorf("%s to %s: %v; the card: %d of %v", who, to, err, x.out.card(netip.MustParseAddrPort(to).Addr()), x.out.cards.table())
+					continue
+				}
+				if ofTunnel(netip.MustParseAddrPort(conn.LocalAddr().String()).Addr()) {
+					t.Errorf("%s to %s: from %s", who, to, conn.LocalAddr())
+				}
+				_ = conn.Close()
+			}
+		}
+	})
 	t.Run("through the server", func(t *testing.T) {
 		_, _, seen := server.places()
 		if _, err := page("https://www.example.com/"); err != nil {

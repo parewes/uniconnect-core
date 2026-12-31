@@ -150,6 +150,7 @@ jobs:
           (cd native && sudo ../tunnel.test -test.v -test.timeout 8m -test.run '^TestTunnel') > tunnel.log 2>&1 || bad=1
           cat tunnel.log
           echo "::notice title=tunnel ${{ matrix.os }}::$(grep -E '^ *--- |is up after|is down after' tunnel.log | esc)"
+          if [ $bad != 0 ]; then echo "::error title=what the core says ${{ matrix.os }}::$(grep -E ' (WARN|ERROR|INFO) ' tunnel.log | grep -vE 'has started|is up' | head -n 60 | esc)"; fi
           if [ $bad != 0 ]; then echo "::error title=tunnel ${{ matrix.os }}::$(grep -E '_test\.go:[0-9]+:|^panic|FAIL' tunnel.log | head -n 40 | cut -c1-600 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; echo "::error title=log ${{ matrix.os }}::$(grep -vE '^=== ' tunnel.log | tail -n 130 | cut -c1-220 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
           exit $bad
 
