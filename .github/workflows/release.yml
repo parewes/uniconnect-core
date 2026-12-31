@@ -1,102 +1,113 @@
-# Tag like v2.0.0 -> UniConnect Core is built for Windows, macOS, Linux and OpenWrt and attached to the release.
+# The programs of a release: three profiles for Windows, Linux, macOS and OpenWrt. Every one of them is started before it is published:
+# on a machine of its own system, and those for ARMv7 and MIPS in an emulator.
+# The tag has to be the version in VERSION. The text of the release is docs/releases/<tag>.md.
+# A push to native-2.1 that changes this file or the build does the same and publishes nothing.
 name: release
 on:
   push:
     tags: ['v*']
+    branches: [native-2.1]
+    paths: ['.github/workflows/release.yml', 'scripts/build.sh', 'VERSION']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
-  # every protocol against a real server before anything is built (see unicore/e2e_test.go)
-  test:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Protocol tests
-        run: go test -tags "$(cat BUILD_TAGS)" -ldflags=-checklinkname=0 -count=1 -timeout 15m ./...
-      - name: NaiveProxy test (libcronet loaded at run time, as on Windows)
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
         run: |
-          go mod download github.com/sagernet/cronet-go/lib/linux_amd64
-          export LD_LIBRARY_PATH="$(go list -m -f '{{.Dir}}' github.com/sagernet/cronet-go/lib/linux_amd64)"
-          go test -tags "$(cat BUILD_TAGS),with_naive_outbound,with_purego" -ldflags=-checklinkname=0 -count=1 -run 'E2EProtocols/singbox/naive$' -v ./unicore
+          [ "v$(cat VERSION)" = "$GITHUB_REF_NAME" ]
+          [ -s "docs/releases/$GITHUB_REF_NAME.md" ]
+      - name: Nothing personal and nothing of other engines
+        run: |
+          python3 scripts/clean.py
+          scripts/audit.sh
+      - name: Build
+        run: |
+          scripts/build.sh dist windows/amd64 windows/arm64 linux/amd64 linux/arm64 linux/arm linux/mipsle linux/mips darwin/amd64 darwin/arm64
+          echo "::notice title=files::$(cd dist && for f in uniconnect-core-*; do echo "$(stat -c %s "$f") $f"; done | awk '{printf "%.1f MiB %s%%0A", $1/1048576, $2}')"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist
 
-  build:
-    needs: test
-    runs-on: ubuntu-latest
+  run:
+    needs: build
     strategy:
+      fail-fast: false
       matrix:
         include:
-          # Windows: NaiveProxy too (libcronet.dll is embedded and unpacked on first use)
-          - { goos: windows, goarch: amd64, out: uniconnect-core-windows-amd64.exe, tags: ',with_naive_outbound,with_purego' }
-          - { goos: linux, goarch: amd64, out: uniconnect-core-linux-amd64 }
-          - { goos: linux, goarch: arm64, out: uniconnect-core-linux-arm64 }
-          - { goos: darwin, goarch: arm64, out: uniconnect-core-macos-arm64 }
-          - { goos: darwin, goarch: amd64, out: uniconnect-core-macos-intel }
-          - { goos: linux, goarch: arm, goarm: '7', out: uniconnect-core-linux-armv7 }
-          - { goos: linux, goarch: mipsle, gomips: softfloat, out: uniconnect-core-openwrt-mipsle }
-          - { goos: linux, goarch: mips, gomips: softfloat, out: uniconnect-core-openwrt-mips }
+          - { os: windows-2025, names: windows-x64 }
+          - { os: windows-11-arm, names: windows-arm64 }
+          - { os: ubuntu-24.04, names: linux-x64 linux-armv7 linux-mipsle linux-mips }
+          - { os: ubuntu-24.04-arm, names: linux-arm64 }
+          - { os: macos-15-intel, names: darwin-x64 }
+          - { os: macos-15, names: darwin-arm64 }
+    name: run ${{ matrix.names }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
-          go-version-file: go.mod
-      - name: Embed libcronet
-        if: contains(matrix.tags, 'with_naive_outbound')
-        run: go run ./internal/gencronet -goos ${{ matrix.goos }} -goarch ${{ matrix.goarch }} -out unicore/libcronet_${{ matrix.goos }}_${{ matrix.goarch }}.dll.gz
-      - name: Build
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          GOARM: ${{ matrix.goarm }}
-          GOMIPS: ${{ matrix.gomips }}
-          CGO_ENABLED: '0'
+          name: release
+          path: dist
+      - name: Emulators
+        if: contains(matrix.names, 'mips')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static > /dev/null
+      - name: Start and open a page through it
         run: |
-          VER="${GITHUB_REF_NAME#v}"; [ "$GITHUB_REF_TYPE" = tag ] || VER=dev
-          LDF="$(sed "s/CoreVersion=[^ ]*/CoreVersion=$VER/" BUILD_LDFLAGS)"
-          mkdir -p out
-          go build -trimpath -tags "$(cat BUILD_TAGS)${{ matrix.tags }}" -ldflags "$LDF" -o "out/${{ matrix.out }}" .
-          ls -la out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.out }}
-          path: out/${{ matrix.out }}
+          bad=0 said= port=18080
+          for name in ${{ matrix.names }}; do
+            for profile in lite adaptive full; do
+              file=$(ls dist/uniconnect-core-$profile-*-"$name"*) with=
+              chmod +x "$file"
+              case $name in *-armv7) with=qemu-arm-static ;; *-mipsle) with=qemu-mipsel-static ;; *-mips) with=qemu-mips-static ;; esac
+              port=$((port + 1))
+              printf '{"log": {"level": "info"}, "dns": {"servers": [{"type": "local", "tag": "l"}]}, "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": %s}], "outbounds": [{"type": "direct", "tag": "direct"}], "route": {"final": "direct", "default_domain_resolver": "l"}}' $port > c.json
+              ok=1
+              $with "$file" version > v.log 2>&1 && $with "$file" check -c c.json >> v.log 2>&1 || ok=0
+              $with "$file" run -c c.json > r.log 2>&1 &
+              pid=$!
+              page=
+              for i in $(seq 30); do page=$(curl -s -m 20 -x "socks5h://127.0.0.1:$port" https://www.example.com/ | grep -o 'Example Domain' | head -n 1) && [ -n "$page" ] && break; sleep 1; done
+              [ -n "$page" ] || ok=0
+              kill $pid 2> /dev/null; wait $pid 2> /dev/null || true
+              echo "== $name $profile: $ok"; cat v.log r.log
+              [ $ok = 1 ] || { bad=1; echo "::error title=$name $profile::$(cat v.log r.log | tail -n 20 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; }
+              said="$said$name $profile: $([ $ok = 1 ] && echo works || echo FAILED), $(head -n 1 v.log)%0A"
+            done
+          done
+          echo "::notice title=started::$said"
+          exit $bad
 
   release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.ref_type == 'tag'
+    needs: run
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
-          path: out
-          merge-multiple: true
-      - name: SHA256SUMS
-        run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
-      - uses: softprops/action-gh-release@v2
-        with:
-          name: UniConnect Core ${{ github.ref_name }}
-          make_latest: true
-          files: out/*
-          body: |
-            **UniConnect Core** — one engine for proxy clients: a Go library that runs the protocols of sing-box, Xray and mihomo in one process and one TUN.
-            Один движок для клиентов: Go-библиотека, в которой протоколы sing-box, Xray и mihomo работают в одном процессе и одном TUN.
-
-            Every protocol was tested against a real server before this release (`unicore/e2e_test.go`). What's new: [CHANGELOG](https://github.com/parewes/uniconnect-core/blob/main/CHANGELOG.md).
-
-            **Library:** `go get github.com/parewes/uniconnect-core/v2@${{ github.ref_name }}`
-
-            **Ready binaries:**
-
-            | System | File |
-            |---|---|
-            | Windows x64 (with NaiveProxy) | `uniconnect-core-windows-amd64.exe` |
-            | Linux x64 / ARM64 | `uniconnect-core-linux-amd64`, `uniconnect-core-linux-arm64` |
-            | Linux ARMv7 (Raspberry Pi, routers) | `uniconnect-core-linux-armv7` |
-            | macOS Apple Silicon / Intel | `uniconnect-core-macos-arm64`, `uniconnect-core-macos-intel` |
-            | OpenWrt MIPS (mipsle / mips, softfloat) | `uniconnect-core-openwrt-mipsle`, `uniconnect-core-openwrt-mips` |
-
-            Usage: `uniconnect-core run -c config.json` — see README. On Linux, macOS and OpenWrt run `chmod +x` first.
-          generate_release_notes: true
+          name: release
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --draft --title "UniConnect Core ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --verify-tag
+          gh release upload "$GITHUB_REF_NAME" dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

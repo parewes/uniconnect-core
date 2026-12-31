@@ -3,7 +3,7 @@
 name: native
 on:
   push:
-    branches: [native-2.1]
+    branches: [main, native-2.1]
   workflow_dispatch:
 permissions:
   contents: read

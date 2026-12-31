@@ -76,6 +76,16 @@ func state_(t *testing.T) {
 	}
 }
 
+func inOurNetwork(a netip.Addr) bool {
+	list, _ := net.InterfaceAddrs()
+	for _, x := range list {
+		if n, ok := x.(*net.IPNet); ok && !ofTunnel(netip.MustParseAddr(n.IP.String())) && n.Contains(a.AsSlice()) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestTunnel(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Fatal("root is needed")
@@ -160,7 +170,13 @@ func TestTunnel(t *testing.T) {
 		t.Fatalf("%s is not in %s", self, b)
 	})
 	t.Run("names", func(t *testing.T) {
-		for _, whom := range []string{"9.9.9.9", was[0].Addr().String()} { // whoever is asked, we answer
+		asked := []string{"9.9.9.9"} // whoever is asked, we answer
+		if near := inOurNetwork(was[0].Addr()); runtime.GOOS != "darwin" || !near {
+			asked = append(asked, was[0].Addr().String())
+		} else { // in macOS the network of the card is a nearer route than the tunnel: only a program that asks the router by itself gets there
+			t.Logf("%s is in the network of the card", was[0].Addr())
+		}
+		for _, whom := range asked {
 			if r, err := ask(whom, "x.ads.example.com"); err != nil || r.Rcode != mdns.RcodeNameError {
 				t.Errorf("%s: a blocked name: %v %v", whom, r, err)
 			}
