@@ -229,12 +229,15 @@ func (r *routesOf) soften(l *logger) {
 	r.strict = i.Name + "=" + strconv.Itoa(readSetting(i.Name))
 }
 
+// resolvedRule comes with the package of UniConnect: who sits at the computer may tell systemd-resolved whom to ask.
+const resolvedRule = "/usr/share/polkit-1/rules.d/49-uniconnect.rules"
+
 // names: systemd-resolved asks the servers of every card through that very card, past any routes. It has to be told whom to ask.
 func (r *routesOf) names(server netip.Addr, l *logger) {
 	if _, err := os.Stat("/run/systemd/resolve/resolv.conf"); err != nil {
 		return
 	}
-	if os.Geteuid() != 0 {
+	if _, err := os.Stat(resolvedRule); err != nil && os.Geteuid() != 0 { // it would ask for a password every time
 		l.warn("systemd-resolved can be told to use the DNS of the tunnel only by root: names may be asked past the tunnel")
 		return
 	}

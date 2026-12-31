@@ -151,17 +151,26 @@ func (t *tunDevice) write(parts [][]byte, _ stack.GSO, _ int) error {
 // ---------- routes and DNS ----------
 
 type routesOf struct {
-	once   sync.Once
-	store  *exec.Cmd
-	stay   io.WriteCloser
-	routes [][]string
+	once  sync.Once
+	store *exec.Cmd
+	stay  io.WriteCloser
+
+	ways              []way
+	first, stop, done chan struct{}
 }
 
 // route_ leads everything into the tunnel but what is excluded, and the questions to DNS too. The routes go with the interface. The
 // DNS server is written into the store of the system as a temporary value of a process that ends when this one does: after a
 // crash nothing is left.
 func route_(o *tunOptions, d device, l *logger) (io.Closer, error) {
-	t, r := d.(*tunDevice), &routesOf{}
+	t, r := d.(*tunDevice), &routesOf{first: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
+	first := r.first
+	go r.keepWays(l)
+	<-first // before the routes of the tunnel: from then on it is needed
+	fail := func(err error) (io.Closer, error) {
+		_ = r.Close()
+		return nil, err
+	}
 	four, six := families(o.prefixes)
 	halves := func(all string) (out []netip.Prefix) { // a default route is there already
 		for _, half := range strings.Fields(all) {
@@ -172,7 +181,7 @@ func route_(o *tunOptions, d device, l *logger) (io.Closer, error) {
 	if len(four) > 0 {
 		for _, p := range halves("0.0.0.0/1 128.0.0.0/1") {
 			if err := command("/sbin/route", "-n", "add", "-inet", "-net", p.String(), "-interface", t.name); err != nil {
-				return nil, err
+				return fail(err)
 			}
 		}
 	}
@@ -222,6 +231,8 @@ func flushNames() {
 
 func (r *routesOf) Close() error {
 	r.once.Do(func() {
+		close(r.stop)
+		<-r.done
 		if r.stay == nil {
 			return
 		}
