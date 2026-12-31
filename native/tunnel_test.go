@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -108,7 +109,11 @@ func TestTunnelManyCalls(t *testing.T) {
 	defer l.Close()
 	go answerAll(l)
 	begin(t, tunnelConfig(portOf(t, freeAddress(t)), portOf(t, l.Addr().String()), freeAddress(t), "", `"192.0.2.0/24", "198.18.0.0/15"`))
-	const workers, calls, late = 8, 1500, 500 * time.Millisecond
+	const workers, calls = 8, 1500
+	late := 500 * time.Millisecond
+	if runtime.GOOS == "darwin" { // every call looks for its program in the list of all sockets, and here are thousands of closed ones
+		late = 2 * time.Second
+	}
 	var (
 		wg           sync.WaitGroup
 		mu           sync.Mutex
