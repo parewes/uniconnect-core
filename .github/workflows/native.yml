@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
         profile: [lite, adaptive, full]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -126,6 +126,31 @@ jobs:
           cat tunnel.log
           tell "tunnel $RUNNER_OS" tunnel.log
           if [ $bad != 0 ]; then echo "::error title=the end of the log::$(tail -n 60 tunnel.log | esc)"; fi
+          exit $bad
+
+  # The real tunnel of Linux and macOS: all traffic of the machine goes into it, then the core is closed, and killed.
+  tunnel-unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: The real tunnel
+        run: |
+          eval "$TELL"
+          bad=0
+          go vet -tags tunnel ./native || bad=1
+          CGO_ENABLED=0 go test -c -tags tunnel -o tunnel.test ./native || exit 1
+          (cd native && sudo ../tunnel.test -test.v -test.timeout 8m -test.run '^TestTunnel') > tunnel.log 2>&1 || bad=1
+          cat tunnel.log
+          echo "::notice title=tunnel ${{ matrix.os }}::$(grep -E '^ *--- |is up after|is down after' tunnel.log | esc)"
+          if [ $bad != 0 ]; then echo "::error title=tunnel ${{ matrix.os }}::$(grep -E '_test\.go:[0-9]+:|^panic|FAIL' tunnel.log | head -n 40 | cut -c1-600 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; echo "::error title=log ${{ matrix.os }}::$(grep -vE '^=== ' tunnel.log | tail -n 130 | cut -c1-220 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; fi
           exit $bad
 
   build:

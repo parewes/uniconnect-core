@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -38,9 +37,6 @@ const (
 	mostInterfaceName = 15
 	mostMTU           = 65535
 )
-
-// route_ is only for Windows, see format.inbound.
-func route_(*tunOptions, device, *logger) (io.Closer, error) { return nil, errors.New("auto_route") }
 
 func openTUN(o *tunOptions, _ string, l *logger) (device, error) {
 	fd, err := unix.Open("/dev/net/tun", unix.O_RDWR|unix.O_CLOEXEC, 0)
@@ -89,7 +85,7 @@ func openTUN(o *tunOptions, _ string, l *logger) (device, error) {
 	return t, nil
 }
 
-// setUp gives the interface its size and addresses and switches it on. The routes to it belong to the firmware.
+// setUp gives the interface its size and addresses and switches it on. The routes to it: tun_routes_linux.go, or the firmware.
 func setUp(o *tunOptions, l *logger) error {
 	s, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {

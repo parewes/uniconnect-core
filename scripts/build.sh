@@ -9,15 +9,16 @@ cd "$(dirname "$0")/.."
 version=$(cat VERSION)
 out=${1:-dist}
 shift || true
-targets=${*:-windows/amd64 windows/arm64 linux/amd64 linux/arm64}
+targets=${*:-windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-export CGO_ENABLED=0 GOTOOLCHAIN=${GOTOOLCHAIN:-go1.27.5}
+export CGO_ENABLED=0 GOTOOLCHAIN=${GOTOOLCHAIN:-go1.27.5} GOARM=7 GOMIPS=softfloat
 flags="-s -w -buildid= -X github.com/parewes/uniconnect-core/v2/native.CoreVersion=$version"
 for target in $targets; do
 	os=${target%/*} arch=${target#*/}
 	name=$arch ext=
 	[ "$arch" = amd64 ] && name=x64
+	[ "$arch" = arm ] && name=armv7
 	[ "$os" = windows ] && ext=.exe
 	for profile in ${PROFILES:-lite adaptive full}; do
 		tags=$profile

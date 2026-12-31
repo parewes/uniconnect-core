@@ -27,3 +27,14 @@ func except(all netip.Prefix, out []netip.Prefix) []netip.Prefix {
 	half, _ := netip.AddrFromSlice(b)
 	return slices.Concat(except(low, inside), except(netip.PrefixFrom(half, bits), inside))
 }
+
+func families(list []netip.Prefix) (four, six []netip.Prefix) {
+	for _, p := range list {
+		if p.Addr().Is4() {
+			four = append(four, p)
+		} else {
+			six = append(six, p)
+		}
+	}
+	return
+}

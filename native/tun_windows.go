@@ -193,17 +193,6 @@ func openTUN(o *tunOptions, dir string, l *logger) (device, error) {
 	return t, nil
 }
 
-func families(list []netip.Prefix) (four, six []netip.Prefix) {
-	for _, p := range list {
-		if p.Addr().Is4() {
-			four = append(four, p)
-		} else {
-			six = append(six, p)
-		}
-	}
-	return
-}
-
 // setUp gives the card its addresses and size.
 func (t *tunDevice) setUp(o *tunOptions, l *logger) error {
 	four, six := families(o.prefixes)

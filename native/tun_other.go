@@ -1,4 +1,4 @@
-//go:build !linux && !windows
+//go:build !linux && !windows && !darwin
 
 package native
 
@@ -12,7 +12,7 @@ const (
 	mostMTU           = 65535
 )
 
-var errNoTunnel = errors.New("the tunnel interface is only in Windows and Linux so far; the proxies work")
+var errNoTunnel = errors.New("there is no tunnel interface for this system; the proxies work")
 
 func openTUN(*tunOptions, string, *logger) (device, error) { return nil, errNoTunnel }
 

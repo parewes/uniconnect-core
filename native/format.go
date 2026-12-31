@@ -303,7 +303,7 @@ func (f *format) inbound(raw json.RawMessage) error {
 		case o.Stack != "" && !slices.Contains([]string{"gvisor", "mixed", "system"}, o.Stack):
 			return fmt.Errorf("tun: the stack %q %s", o.Stack, notKnown)
 		case o.AutoRoute && !canRoute:
-			return errors.New("tun: auto_route works only in Windows: here the routes belong to the system or the firmware")
+			return errors.New("tun: auto_route does not work in this system: here the routes belong to somebody else")
 		case o.InterfaceName == "" && canRoute:
 			o.InterfaceName = "UniConnect"
 		case o.InterfaceName == "" || len(o.InterfaceName) > mostInterfaceName || strings.ContainsAny(o.InterfaceName, "/\\\t\n%"):
